@@ -132,7 +132,7 @@ bool countdownShowing = false;	// the countdown line (rewritten in place, no new
 bool firstShowCheck = true;	// the first show check always prints its step line; later ones only when something is wrong
 DateTime scriptStart = DateTime.Now;
 
-const string Usage = "Usage: dotnet run scripts/VowTickets.cs -- --config=FILE [--mode=min|partial|full|fast] [--no-submit] [--list] [--no-wait] [--title=TEXT] [--group-size=N] [--replay=PORT|URL] [--open-in=SECONDS] [--proxy=PORT] [--no-proxy] [--help]   (--help describes each option)";
+const string Usage = "Usage: dotnet run scripts/VowTickets.cs -- --config=FILE [--mode=min|partial|full|fast] [--no-submit] [--list] [--no-wait] [--title=TEXT] [--group-size=N] [--replay=PORT|URL] [--open-in=SECONDS] [--separate=SECONDS] [--proxy=PORT] [--no-proxy] [--help]   (--help describes each option)";
 
 // --help: every option, one per line, in alphabetical order within its section (options, then the config overrides)
 string[] helpLines = {
@@ -147,7 +147,7 @@ string[] helpLines = {
 	"  --no-wait          Do not wait for the run time (Thursday 09:59:59 for SNL configs); start right away.",
 	"  --open-in=SECONDS  Only with --replay: make the replay server's show open SECONDS from now (0 to 86400). The run waits for it.",
 	"  --proxy=PORT       Send every request through the HTTP proxy at http://127.0.0.1:PORT (e.g. Fiddler on 8888), even requests to localhost.",
-
+	"  --separate=SECONDS Wait this long (1 to 3600) between steps 12 and 13 after a successful RSVP, to see which one triggers the confirmation email: note when the email arrives. Do not stop the run during the wait. Not with --mode=min.",
 	"  --replay=PORT|URL  Test against the local replay server instead of vow.app (PORT means http://localhost:PORT). Nothing is sent to the real site.",
 	"  --submit           Send the RSVP. This is the default; it is still accepted so older commands keep working.",
 	"",
@@ -182,7 +182,7 @@ double? openShowIn = null;
 int? proxyPort = null;
 bool noProxy = false;
 int? groupSizeOverride = null;
-
+int separateSeconds = 0;	// --separate: wait between steps 12 and 13 (0 = none)
 Func<VowEvent, bool>? selectorOverride = null;
 string? selectorOverrideText = null;	// what selectorOverride looks for, in words, for the early show check
 // Options that take a value are written --name=VALUE (GNU style); flags are written alone. "--name VALUE" is not accepted.
@@ -247,7 +247,14 @@ for (int i = 0; i < args.Length; i++) {
 		case "--no-proxy" when value == null: noProxy = true; break;
 		// user form info
 		case "--group-size" when value != null: groupSizeOverride = int.Parse(value!); break;
-
+		case "--separate" when value != null: {
+			if (!int.TryParse(value!, out int seconds) || seconds < 1 || seconds > 3600) {
+				Console.Error.WriteLine($"--separate must be a whole number of seconds from 1 to 3600 (got '{value}').");
+				return 2;
+			}
+			separateSeconds = seconds;
+			break;
+		}
 
 		default:
 			Console.Error.WriteLine($"Unknown argument, or an option that needs =VALUE (written --name=VALUE), or a flag given a value: {arg}");
@@ -256,6 +263,10 @@ for (int i = 0; i < args.Length; i++) {
 	}
 }
 
+if (separateSeconds > 0 && runConfig.Mode == 1) {
+	Console.Error.WriteLine("--separate does not work with --mode=min (min mode sends neither step 12 nor step 13).");
+	return 2;
+}
 
 if (noProxy && proxyPort != null) {
 	Console.Error.WriteLine("--proxy and --no-proxy cannot be used together.");
@@ -474,7 +485,7 @@ finally {
 	// steps 12-13 took over 10 s and the run ended before step 13 was answered. Each call has its own time limit, so this is only a backstop.
 	var stillRunning = background.Append(pageView).Where(t => t != null && !t.IsCompleted).Select(t => t!).ToList();
 	if (stillRunning.Count > 0)
-		await Task.WhenAny(Task.WhenAll(stillRunning), Task.Delay(TimeSpan.FromSeconds(BackgroundWaitSeconds)));
+		await Task.WhenAny(Task.WhenAll(stillRunning), Task.Delay(TimeSpan.FromSeconds(BackgroundWaitSeconds + separateSeconds)));	// --separate adds its wait
 	context.Pusher?.Dispose();
 
 	LogLn($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} SCRIPT COMPLETE");
@@ -908,9 +919,21 @@ async Task Step10_LogContinueClick(Context context) {
 	await LogInteractionAsync(10, "log continue click", rsvp.Id, cont?.Id.ToString());
 }
 
-// Steps 12 and 13 together, one after the other: what the page does after the RSVP answer (partial and full modes).
+// Steps 12 and 13 together, one after the other: what the page does after the RSVP answer (partial, full and fast modes).
+// --separate=SECONDS puts a wait between them after a successful RSVP, to find which one triggers the confirmation email: the times printed
+// here are compared with the time the email arrives.
 async Task ReportRsvpResult(Context context) {
 	await Step12_LoadJourneyForAttendee(context);
+	if (separateSeconds > 0 && context.RsvpAccepted) {
+		string note = $"--separate: step 12 done at {DateTime.Now:HH:mm:ss}. Waiting {separateSeconds} s before step 13 (at about {DateTime.Now.AddSeconds(separateSeconds):HH:mm:ss}). "
+			+ "Note when the confirmation email arrives. Do NOT stop the run: step 13 may be what sends the email.";
+		Console.WriteLineEx($"[Yellow]   {note}[Restore]");
+		lock (logItems) LogLn($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {note}");
+		await Task.Delay(TimeSpan.FromSeconds(separateSeconds));
+		string sending = $"--separate: sending step 13 at {DateTime.Now:HH:mm:ss}.";
+		Console.WriteLineEx($"[Yellow]   {sending}[Restore]");
+		lock (logItems) LogLn($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {sending}");
+	}
 	await Step13_LogRsvpResult(context);
 }
 
