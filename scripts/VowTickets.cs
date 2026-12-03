@@ -131,6 +131,8 @@ const int ShowCheckEverySeconds = 60;
 // the VowProbe baseline (scripts/VowProbe.baseline.json), so a deploy since the last probe run is noticed before the open.
 const int BuildCheckEverySeconds = 300;
 
+Console.WriteLine();   // a blank line between the command line that started this and everything it prints
+
 var context = new Context();
 var runConfig = new RunConfig();
 // How long before the open the run starts, for the mode in use.
@@ -428,7 +430,7 @@ try {
 	// ---- Exit Ramp ----
 	if (runConfig.ListOnly) {
 		foreach (var e in context.Events)
-			Console.WriteLineEx($"   {e.Uuid} Starts At:{DateTimeOffset.Parse(e.StartsAt):yyyy-MM-dd HH:mm:ss}  {e.Status,-12} {e.SlotsAvailable,4} seats  {e.Name}");
+			Console.WriteLineEx($" - {e.Uuid} Starts At:{DateTimeOffset.Parse(e.StartsAt):yyyy-MM-dd HH:mm:ss}  {e.Status,-12} {e.SlotsAvailable,4} seats  {e.Name}");
 		return 0;
 	}
 
@@ -624,7 +626,9 @@ async Task CheckShowNameAsync() {
 		reply = await SendAsync(stepNumber, stepName, EventsListRequest(), TimeSpan.FromMilliseconds(PollTimeoutMs), quiet: true);
 		if (first || !reply.Ok) { OwnLine(); WriteStepLn(stepNumber, stepName, reply.Details); stepPrinted = true; }
 		List<VowEvent> events = ParseEvents(Require(reply).Body);
-		string names = string.Join(", ", events.Select(e => $"\"{e.Name}\" ({e.Status})"));
+		// the shows found, one per line with " - " in front, with their status and start (local time): a show that has already started does not
+		// match even when the name does
+		string list = string.Concat(events.Select(e => $"\r\n - \"{e.Name}\" ({e.Status}, starts {DateTimeOffset.Parse(e.StartsAt).LocalDateTime:ddd MMM d HH:mm})"));
 		List<VowEvent> matches = events.Where(selector).ToList();
 		if (events.Count == 0) {
 			color = ConsoleColor.Yellow;
@@ -632,14 +636,12 @@ async Task CheckShowNameAsync() {
 		}
 		else if (matches.Count == 0) {
 			color = ConsoleColor.Red;
-			// one show per line, with its start (local time): a show that has already started does not match even when the name does
-			string list = string.Concat(events.Select(e => $"\r\n    \"{e.Name}\" ({e.Status}, starts {DateTimeOffset.Parse(e.StartsAt).LocalDateTime:ddd MMM d HH:mm})"));
 			message = $"Show check: NO EVENT MATCHES {selectorText}. Fix the profile's Show (or use --title) before the opening. The list has:{list}";
 		}
 		else {
 			color = ConsoleColor.Green;
 			message = $"Show check OK: \"{matches[0].Name}\" ({matches[0].Status}) will be used"
-				+ (matches.Count > 1 ? $"; {matches.Count} events match, the first is taken. The list has: {names}" : ".");
+				+ (matches.Count > 1 ? $"; {matches.Count} events match, the first is taken." : ".") + $" The list has:{list}";
 		}
 	}
 	catch (Exception ex) {
