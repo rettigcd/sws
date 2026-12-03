@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SNL Standby (vow.app)
 // @namespace    https://github.com/rettigcd/sws
-// @version      1.0
+// @version      1.1
 // @description  Picks the Live Show or the Dress Rehearsal on the NBC SNL Standby page, fills in the vow.app registration form, sets the group size and submits.
 // @match        https://snlstandby.nbcuni.com/*
 // @match        https://pro.vow.app/public/nbc*
@@ -816,14 +816,15 @@
 	 *  (the PUT alone does not). Same order as the page: (1) GET load-for-visitor?attendee=<id>, (2) POST log-interaction for the "YES" action
 	 *  (the journey's action with function "rsvp_yes": step_id = where it leads, action_id = its id; both are read from (1), they differ per journey).
 	 *  Best effort: the RSVP is already accepted, so a failure here is only logged and shown, never retried. */
-	async function directRsvpFollowUp(event, journey, rsvpText, sessionMs) {
+	async function directRsvpFollowUp(event, journey, rsvpText, sessionMs, accessKey) {
 		const base = (isLocal ? '' : 'https://api.vow.app') + `/api/v2/events/${event.uuid}/journeys/${journey}`;
 		const headers = { accept: 'application/json' };
 		try {
 			const created = ((JSON.parse(rsvpText).attendees || {}).created || []);
 			const primary = created.find((a) => a.is_primary) || created[0];
 			if (!primary || !primary.id) throw new Error('no attendee id in the RSVP answer');
-			const load = await fetch(`${base}/load-for-visitor?attendee=${primary.id}`, { headers, credentials: 'omit', __snlLabel: 'direct RSVP follow-up 1: load-for-visitor (script)' });
+			const keyParam = accessKey ? `&key=${encodeURIComponent(accessKey)}` : '';   // as the page sends it: ?attendee=N&key=K
+			const load = await fetch(`${base}/load-for-visitor?attendee=${primary.id}${keyParam}`, { headers, credentials: 'omit', __snlLabel: 'direct RSVP follow-up 1: load-for-visitor (script)' });
 			if (!load.ok) throw new Error(`load-for-visitor HTTP ${load.status}`);
 			const data = await load.json();
 			const actions = (data.journey && data.journey.actions) || data.actions || [];
@@ -834,7 +835,8 @@
 			showFollowUpButton(async () => {
 				try {
 					const logged = await fetch(`${base}/log-interaction`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, credentials: 'omit',
-						body: JSON.stringify({ attendee_id: primary.id, step_id: yes.to, action_id: yes.id, session: sessionMs }), __snlLabel: 'direct RSVP follow-up 2: log-interaction (script, button)' });
+						body: JSON.stringify({ attendee_id: primary.id, step_id: yes.to, action_id: yes.id, session: sessionMs, ...(accessKey ? { key: accessKey } : {}) }),
+						__snlLabel: 'direct RSVP follow-up 2: log-interaction (script, button)' });
 					if (!logged.ok) throw new Error(`log-interaction HTTP ${logged.status}`);
 					log('direct RSVP follow-up 2 (log-interaction) sent by button');
 				} catch (e) {
@@ -853,6 +855,10 @@
 	async function tryDirectRsvp(event, openAtMs) {
 		const journey = ((event.register_url || '').match(/\/journeys\/(\d+)/) || [])[1];
 		if (!event.uuid || !journey) { log('direct RSVP: no event uuid / journey id in the list, using the normal process'); return 'fallback'; }
+		// The access key (since 2026-12-03): register_url ends with ?key=XXXXXXXX, and the registration page sends it on every call ("key" in the RSVP and
+		// log-interaction bodies, &key= on load-for-visitor). Without it a call may be refused. None in register_url: nothing is added (as before the key).
+		let accessKey = null;
+		try { accessKey = new URL(event.register_url, location.href).searchParams.get('key'); } catch (e) { /* not a URL: no key */ }
 		const sentKey = 'snlDirectRsvp_' + event.uuid;
 		let before = null;
 		try { before = sessionStorage.getItem(sentKey); } catch (e) { /* storage blocked */ }
@@ -866,7 +872,7 @@
 
 		const url = (isLocal ? '' : 'https://api.vow.app') + `/api/v2/events/${event.uuid}/attendees/rsvp`;
 		const body = JSON.stringify({ rsvp: true, plus_ones: CONFIG.GROUP_SIZE - 1, me: null, journey: Number(journey), group_id: null,
-			first_name: CONFIG.FIRST_NAME.trim(), last_name: CONFIG.LAST_NAME.trim(), email: CONFIG.EMAIL.trim() });
+			first_name: CONFIG.FIRST_NAME.trim(), last_name: CONFIG.LAST_NAME.trim(), email: CONFIG.EMAIL.trim(), ...(accessKey ? { key: accessKey } : {}) });
 		showOpenedAt = openAtMs;   // so recordRsvp can say how long after the open the RSVP was accepted
 		const sentAt = Date.now();
 		const controller = new AbortController();
@@ -887,7 +893,7 @@
 		if (status >= 200 && status < 300) {
 			mark('accepted');
 			recordRsvp({ time: new Date().toISOString(), url, status, requestBody: body, responseBody: text.slice(0, 5000), sequenceNumbers: sequenceNumbers(text) });
-			await directRsvpFollowUp(event, journey, text, sentAt);
+			await directRsvpFollowUp(event, journey, text, sentAt, accessKey);
 			return 'accepted';
 		}
 		log(`direct RSVP: ${problem || 'HTTP ' + status + ' ' + text.slice(0, 300)}`);
