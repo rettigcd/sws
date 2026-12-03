@@ -1248,13 +1248,14 @@ public static class Vow {
 	/// log-interaction has its own, much larger limit (2000 seen).</summary>
 	public const int RsvpRateLimit = 10;
 
-	// ---- Browser impersonation (the captured browser was Chrome 153 on Windows) ----
+	// ---- Browser impersonation (the captured browser was Chrome 158 on Windows, saz/vow/snl_dec_03, 2026-12-03; it was 153 in October) ----
 	// A browser User-Agent is REQUIRED: Cloudflare in front of api.vow.app answers a script's default User-Agent (e.g. Python's)
 	// with 403 "Error 1010: Access denied", on every endpoint including the events list. Tested 2026-09-24. HttpClient sends no User-Agent
 	// unless we set one, so never drop it from AddBrowserHeaders.
-	public const string ChromeVersion = "153";
+	public const string ChromeVersion = "158";
 	public static string UserAgent => $"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{ChromeVersion}.0.0.0 Safari/537.36";
-	public static string SecChUa => $"\"Google Chrome\";v=\"{ChromeVersion}\", \"Not_A Brand\";v=\"8\", \"Chromium\";v=\"{ChromeVersion}\"";
+	// Chrome changes the made-up brand ("Not.A/Brand" v24 in 158, "Not_A Brand" v8 in 153) and the order with each version, so this is copied from the capture.
+	public static string SecChUa => $"\"Chromium\";v=\"{ChromeVersion}\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"{ChromeVersion}\"";
 }
 
 
