@@ -1,0 +1,9 @@
+{
+  "name": "snl-replay-browser-check",
+  "private": true,
+  "description": "browser-check.mjs: drives the replayed registration page in the installed Chrome (see the top of that file)",
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}

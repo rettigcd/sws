@@ -76,6 +76,12 @@
 // or wrong key is refused with a 403 {"message":"Invalid access key."} (made up: what the real server answers is not known). The replayed
 // registration page is the 2026-12-03 one and sends the key itself, so this catches the calls a SCRIPT makes without it.
 //
+// FIELD CHECK: the query of the registration page and load-for-visitor, and the bodies of the RSVP and log-interaction, are compared with the
+// fields the real page sends (RsvpShape and the others, below). A field the page always sends that is missing, or a field the page does not send,
+// gets a yellow NOTE and the call is answered as usual; missing required fields are refused (400) as before. The notes and the refusals (400, 403,
+// 404) are kept: GET /__replay/checks answers them as JSON ({"notes":[...]}; ?clear=1 forgets them after answering). browser-check.mjs (this
+// folder) drives the replayed page in Chrome and fails on any note, so it shows when the table no longer matches the page.
+//
 // Not replayed (404 or failing silently): the Pusher WebSocket, fonts.googleapis.com, FullStory, Google Analytics -- those were not
 // extracted. The page keeps working without them.
 
@@ -113,6 +119,7 @@ string[] helpLines = {
 	"                   opened (sold out after 300). full: every RSVP gets the captured \"event is full\" answer (422).",
 	"",
 	"Test control while running: GET /__replay/open-in/N sets the show to open N seconds from now (and creates new ids).",
+	"  GET /__replay/checks[?clear=1] lists the field-check notes and refusals so far (and forgets them with clear=1).",
 };
 int? port = null;
 bool rsvpOk = true;   // default: --rsvp ok
@@ -311,6 +318,40 @@ void ApplyBookingClock(JsonObject journey) {
 int pageRequests = 0;   // --failures: registration page requests since the last start or reset
 var registrations = new System.Collections.Concurrent.ConcurrentDictionary<string, Registration>();   // successful RSVPs made here, by the primary attendee's id
 
+// ---- the field check: what the registration page sends ----
+// The fields of each call the registration page makes, as the real page (go.vow.app build 6ffdaf02) sent them on 2026-12-03 (the userscript's request
+// log of that day: saz/vow/snl_dec_03/). Every call is checked against this, whoever makes it (the page in a browser, VowTickets.cs, the userscript):
+//   Required:  the call is refused without it (400; checked where the call is answered, below).
+//   Always:    the page always sends it. Missing -> a yellow NOTE; the call is answered as usual. ("key" is checked on its own: 403.)
+//   Sometimes: the page sends it only in some states (attendee_id once the RSVP has made an attendee). Never noted.
+//   Anything else -> a yellow NOTE ("the page does not send it"); the call is answered as usual.
+// KEEPING THIS IN SYNC: when the page changes (scripts/VowProbe.cs reports it), update this table, then run browser-check.mjs (in this folder). It
+// drives the replayed page in Chrome and fails if the page's own calls get any note or refusal, i.e. if this table no longer matches the page.
+var RsvpShape = new CallShape("RSVP body", ["rsvp", "plus_ones", "me", "journey", "group_id", "first_name", "last_name", "email"], ["key"], []);
+var LogInteractionShape = new CallShape("log-interaction body", ["step_id"], ["action_id", "session", "key"], ["attendee_id"]);
+var JourneyQueryShape = new CallShape("load-for-visitor query", [], ["key"], ["attendee", "group_id"]);
+var PageQueryShape = new CallShape("registration page query", [], ["key"], []);
+var checkNotes = new List<string>();   // every NOTE and refusal (400, 403, 404) since the start or the last /__replay/checks?clear=1
+
+// Prints a note or refusal in a colour and keeps it for /__replay/checks.
+void Note(string color, string text) {
+	lock (checkNotes) checkNotes.Add($"{DateTime.Now:HH:mm:ss.fff} {text.Trim()}");
+	Console.WriteLineEx($"[{color}]{text}[Restore]");
+}
+
+// The yellow notes of the field check (see above): Always fields that are missing, and fields the page does not send. what: the call, for the note.
+void CheckFields(CallShape shape, IEnumerable<string> sent, string what) {
+	var names = sent.ToHashSet();
+	var missing = shape.Always.Where(n => n != "key" && !names.Contains(n)).ToList();
+	var extra = names.Where(n => !shape.Required.Contains(n) && !shape.Always.Contains(n) && !shape.Sometimes.Contains(n)).ToList();
+	if (missing.Count > 0) Note("Yellow", $"   NOTE {what}: the {shape.Name} has no {string.Join(", ", missing)} (the page always sends {(missing.Count == 1 ? "it" : "them")})");
+	if (extra.Count > 0) Note("Yellow", $"   NOTE {what}: the {shape.Name} has {string.Join(", ", extra)}, which the page does not send");
+}
+
+// The parameter names of a query string (without the leading "?").
+static IEnumerable<string> QueryNames(string query) =>
+	query.Split('&', StringSplitOptions.RemoveEmptyEntries).Select(p => Uri.UnescapeDataString(p.Split('=')[0]));
+
 // The captured successful RSVP (see the header) is the Live Show's. Its text has the captured event uuid and journey id, which MakeRegistration swaps.
 var capturedShow = live;
 string TemplateText(string role) => Encoding.UTF8.GetString(captured.Single(c => c.Role == role).Body);
@@ -440,6 +481,17 @@ app.Run(async http => {
 		}
 	}
 
+	// test control: /__replay/checks answers the notes and refusals of the field check since the start (or the last ?clear=1) as JSON
+	// {"notes":[...]}; with ?clear=1 they are forgotten after answering. browser-check.mjs uses it.
+	if (path == "/__replay/checks") {
+		string[] notes;
+		lock (checkNotes) { notes = checkNotes.ToArray(); if (query == "clear=1") checkNotes.Clear(); }
+		http.Response.ContentType = "application/json";
+		http.Response.Headers["Cache-Control"] = "no-store";
+		await http.Response.WriteAsync(new JsonObject { ["notes"] = new JsonArray(notes.Select(n => (JsonNode)n!).ToArray()) }.ToJsonString());
+		return;
+	}
+
 	// test control (not part of the captured site): /__replay/open-in/N sets the open time N seconds from now; the list goes back to coming_soon
 	// until then, then open, then closed ClosedAfterOpen later. N may be fractional; 0 opens it now.
 	if (path.StartsWith("/__replay/open-in/")) {
@@ -466,7 +518,11 @@ app.Run(async http => {
 
 	// The access key (?key=) on the registration page and load-for-visitor: taken out of the query, so the captured answers (which have none) still
 	// match, and checked against the show's key (see the header).
+	// The field check (see JourneyQueryShape and PageQueryShape) notes parameters the page would not send; they are then left out, so the call is still
+	// answered (the captured answers have only attendee=).
 	if (method == "GET" && (IsPagePath(path) || (path.StartsWith("/api/v2/events/") && path.EndsWith("/load-for-visitor")))) {
+		CheckFields(IsPagePath(path) ? PageQueryShape : JourneyQueryShape, QueryNames(query), $"GET {path}");
+		query = string.Join("&", query.Split('&', StringSplitOptions.RemoveEmptyEntries).Where(p => p.Split('=')[0] is "key" or "attendee"));
 		(query, string? queryKey) = SplitKey(query);
 		if (!await KeyOk(http, path.Split('/')[path.StartsWith("/event/") ? 2 : 4], queryKey, $"{req.Method} {path}")) return;
 	}
@@ -496,6 +552,7 @@ app.Run(async http => {
 			if (parsed.RootElement.ValueKind != JsonValueKind.Object) problem = "the body is not a JSON object";
 			else {
 				bodyKey = KeyIn(parsed.RootElement);
+				CheckFields(RsvpShape, parsed.RootElement.EnumerateObject().Select(p => p.Name), $"PUT {path}");
 				var missing = new List<string>();
 				foreach (var name in new[] { "rsvp", "plus_ones", "me", "journey", "group_id", "first_name", "last_name", "email" }) {
 					bool nullable = name is "me" or "group_id";
@@ -517,7 +574,7 @@ app.Run(async http => {
 			}
 		} catch (JsonException) { problem = "the body is not valid JSON"; }
 		if (problem != null) {
-			Console.WriteLineEx($"[Blue]PUT[Restore] api.vow.app{path} -> 400 ({problem})");
+			Note("Red", $"PUT api.vow.app{path} -> 400 ({problem})");
 			http.Response.StatusCode = 400;
 			http.Response.ContentType = "application/json";
 			await http.Response.WriteAsync(new JsonObject { ["error"] = "Bad request: " + problem }.ToJsonString());
@@ -563,6 +620,7 @@ app.Run(async http => {
 			else if (root.ValueKind != JsonValueKind.Object) bad = "the body is not a JSON object";
 			else {
 				bodyKey = KeyIn(root);
+				CheckFields(LogInteractionShape, root.EnumerateObject().Select(p => p.Name), $"POST {path}");
 				// null for a missing or JSON null value, -1 for something that is not a number
 				long? Number(string name) => root.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out long n) ? n
 					: v.ValueKind == JsonValueKind.String && long.TryParse(v.GetString(), out long m) ? m : -1 : null;
@@ -574,7 +632,7 @@ app.Run(async http => {
 			}
 		} catch (JsonException) { bad = "the body is not valid JSON"; }
 		if (bad != null) {
-			Console.WriteLineEx($"[Blue]POST[Restore] {path} [Red]-> 400 ({bad})[Restore]");
+			Note("Red", $"POST {path} -> 400 ({bad})");
 			http.Response.StatusCode = 400;
 			http.Response.ContentType = "application/json";
 			await http.Response.WriteAsync(new JsonObject { ["error"] = "Bad request: " + bad }.ToJsonString());
@@ -619,7 +677,10 @@ app.Run(async http => {
 	string? key = candidates.Select(h => Key(method, h, path, query)).FirstOrDefault(st.Sequences.ContainsKey);
 
 	if (key == null) {
-		Console.WriteLineEx($"[Red]404 UNMATCHED: [Blue]{req.Method}[Red] {path}{(query == "" ? "" : "?" + query)}   [Host {req.Host}, Referer {req.Headers.Referer}][Restore]");
+		// kept for /__replay/checks too, except the browser's own favicon request (not the page's code)
+		string unmatched = $"404 UNMATCHED: {req.Method} {path}{(query == "" ? "" : "?" + query)}   [Host {req.Host}, Referer {req.Headers.Referer}]";
+		if (path == "/favicon.ico") Console.WriteLineEx($"[Red]{unmatched}[Restore]");
+		else Note("Red", unmatched);
 		http.Response.StatusCode = 404;
 		return;
 	}
@@ -704,7 +765,7 @@ async Task<bool> KeyOk(HttpContext http, string eventId, string? key, string wha
 	var show = shows.FirstOrDefault(sh => sh.NewEventId == eventId);
 	if (show == null || key == show.NewKey) return true;
 	string problem = key == null ? "NO access key" : $"WRONG access key \"{key}\" (this show's is {show.NewKey})";
-	Console.WriteLineEx($"[Red]{what} -> 403 ({problem})[Restore]");
+	Note("Red", $"{what} -> 403 ({problem})");
 	http.Response.StatusCode = 403;
 	http.Response.ContentType = "application/json";
 	await http.Response.WriteAsync(new JsonObject { ["message"] = "Invalid access key." }.ToJsonString());
@@ -766,6 +827,9 @@ static bool IsSlowUnderLoad(string path) =>
 static string Key(string method, string host, string path, string query) => $"{method} {host}{path}{(query == "" ? "" : "?" + query)}";
 
 // Everything the server answers from, built by BuildSnapshot with one set of random ids; a reset replaces it as a whole.
+// The fields of one call, for the field check (see RsvpShape and the others).
+record CallShape(string Name, string[] Required, string[] Always, string[] Sometimes);
+
 class Snapshot {
 	public Snapshot(Dictionary<string, Sequence> sequences, List<string> hosts, List<Captured> entries, Captured comingSoon, Captured openTemplate, List<(string EventId, int JourneyId)> ids) {
 		Sequences = sequences; Hosts = hosts; Entries = entries; ComingSoon = comingSoon; OpenTemplate = openTemplate; Ids = ids;

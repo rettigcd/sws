@@ -3,3 +3,4 @@ obj/
 bin/
 credentials/
 *.log
+node_modules/
