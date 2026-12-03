@@ -82,8 +82,15 @@
 // 404) are kept: GET /__replay/checks answers them as JSON ({"notes":[...]}; ?clear=1 forgets them after answering). browser-check.mjs (this
 // folder) drives the replayed page in Chrome and fails on any note, so it shows when the table no longer matches the page.
 //
-// Not replayed (404 or failing silently): the Pusher WebSocket, fonts.googleapis.com, FullStory, Google Analytics -- those were not
-// extracted. The page keeps working without them.
+// THIRD PARTIES ARE NOT REPLAYED, AND THE PAGES STILL REACH THE REAL ONES. Only the four vow.app / NBC hosts are served here (their absolute URLs
+// are rewritten to this server). The replayed pages' code also connects to other services by their real addresses, which are not rewritten,
+// so in a normal browser these requests go out to the internet (checked 2026-12-03, both the show list page and the registration page):
+//   wss://ws-us2.pusher.com/app/<vow.app's key> (and sockjs-us2.pusher.com, Pusher's fallback): a real Pusher connection; no channel is joined.
+//   https://edge.fullstory.com/s/fs.js: FullStory session recording (vow.app's account), loaded by a snippet in the vow.app code; it records
+//     the session, which can include what is typed into the form. Test with made-up names and emails.
+//   https://fonts.googleapis.com: fonts.
+// None of their files are in replay-data/. The pages work without them. browser-check.mjs and userscript-check.mjs block everything that is not
+// localhost, so the automated checks never reach them.
 
 using System.Diagnostics;
 using System.Net;
