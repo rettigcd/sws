@@ -33,6 +33,9 @@
 // Early check: while waiting for the run time, the same choice is tested against the events list at the start and then every minute (green: found;
 //           red: no event matches, with the names the list has; yellow: list empty or unreadable). It prints only when the answer changes, so there
 //           is time to fix the config's Show before the opening. It never stops the run.
+// Build check: at the start and then every 5 minutes while waiting, vow.app's builds are compared with the baseline scripts/VowProbe.cs saved
+//           (scripts/VowProbe.baseline.json). New code since the last probe run is printed in red (run VowProbe to see what changed). Never stops the run.
+// Pusher:   the key and cluster are read from go.vow.app's page settings at the start (partial, full and fast modes); the built-in ones are the fallback.
 // --mode:   what is sent once the event is open (all modes first poll the events list until it is open):
 //           min = just the RSVP. Fastest; plus_ones is not checked against the journey's limit (assumed 1, as seen 2026-09-24 and 2026-10-01).
 //           partial = load the journey (load-for-visitor) and, at the same time, the Pusher WebSocket (for X-Socket-ID), then the RSVP, then steps 12 and 13 (the journey reloaded for the new attendee and
@@ -73,6 +76,7 @@
 
 using System.Net;
 using System.Net.WebSockets;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -122,6 +126,9 @@ const int BackgroundWaitSeconds = 60;
 // While waiting for the run time, the show name from the config (or --title) is checked against the events list once at the start and then
 // every this many seconds, so a wrong or renamed show is found with time to fix it, not at 09:59:59 when the selection is made.
 const int ShowCheckEverySeconds = 60;
+// The build check (CheckSiteBuildAsync): at the start and then every this many seconds during the wait, the vow.app builds are compared with
+// the VowProbe baseline (scripts/VowProbe.baseline.json), so a deploy since the last probe run is noticed before the open.
+const int BuildCheckEverySeconds = 300;
 
 var context = new Context();
 var runConfig = new RunConfig();
@@ -136,6 +143,7 @@ string lastShowCheck = "";	// the text of the last show check that was printed; 
 bool countdownShowing = false;	// the countdown line (rewritten in place, no newline) is the last thing on the screen
 bool firstShowCheck = true;	// the first show check always prints its step line; later ones only when something is wrong
 Task? pusherSettings = null;	// reading the Pusher key and cluster from go.vow.app (started at the start of the run; the Pusher connection waits for it)
+string lastBuildCheck = "";	// the text of the last build check that was printed; like the show check, it prints only when its result changes
 DateTime scriptStart = DateTime.Now;
 
 const string Usage = "Usage: dotnet run scripts/VowTickets.cs -- --config=FILE [--mode=min|partial|full|fast] [--no-submit] [--list] [--no-wait] [--title=TEXT] [--group-size=N] [--replay=PORT|URL] [--open-in=SECONDS] [--separate=SECONDS] [--proxy=PORT] [--no-proxy] [--help]   (--help describes each option)";
@@ -392,6 +400,10 @@ try {
 		background.Add(pusherSettings);
 	}
 
+	// ---- has vow.app deployed new code since the last VowProbe run? (again every BuildCheckEverySeconds during the wait) Not waited for. ----
+	if (!Vow.IsReplay && !runConfig.ListOnly)
+		background.Add(CheckSiteBuildAsync());
+
 	// ---- early check of the show name (again every ShowCheckEverySeconds during the wait) ----
 	if (runConfig.Wait && !runConfig.ListOnly && runTime > DateTime.Now)
 		await CheckShowNameAsync();
@@ -540,12 +552,17 @@ bool WaitUntilRunTime() {
 	ctrlCStopsCleanly = true;
 	var redTimeSpan = TimeSpan.FromMinutes(5);
 	var nextShowCheck = now.AddSeconds(ShowCheckEverySeconds);
+	var nextBuildCheck = now.AddSeconds(BuildCheckEverySeconds);
 	SetCursorVisible(false);	// the countdown rewrites its line twice a second; a visible cursor would flicker back and forth
 	try {
 		while (now < runTime && !stop.IsCancellationRequested) {
 			if (now >= nextShowCheck && !runConfig.ListOnly) {	// not awaited: the countdown goes on while the list is fetched
 				nextShowCheck = now.AddSeconds(ShowCheckEverySeconds);
 				_ = CheckShowNameAsync();
+			}
+			if (now >= nextBuildCheck && !runConfig.ListOnly && !Vow.IsReplay) {	// not awaited either
+				nextBuildCheck = now.AddSeconds(BuildCheckEverySeconds);
+				_ = CheckSiteBuildAsync();
 			}
 			TimeSpan remaining = runTime - now;
 			countdownShowing = true;
@@ -620,6 +637,64 @@ async Task CheckShowNameAsync() {
 	Console.WriteLineEx($"[{color}]{message}[Restore]");
 	LogLn($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {message}");
 }
+
+// Compares the vow.app builds with the baseline that scripts/VowProbe.cs saved (scripts/VowProbe.baseline.json, its "Builds" lines): go.vow.app's
+// build id (/_nuxt/builds/latest.json) and the script names of pro.vow.app/public/nbc. A difference means new code was deployed since the last probe
+// run, and this script may no longer copy the site correctly: it says so in red, but it never stops the run (what changed may not matter).
+// Prints only when the answer changes. Never throws.
+async Task CheckSiteBuildAsync() {
+	const int stepNumber = 2;
+	ConsoleColor color;
+	string message;
+	string baselineFile = Path.Combine(ScriptsFolder(), "VowProbe.baseline.json");
+	try {
+		if (!File.Exists(baselineFile)) {
+			color = ConsoleColor.Yellow;
+			message = $"Build check: no VowProbe baseline ({baselineFile}); run \"dotnet run scripts/VowProbe.cs\" once to make one.";
+		}
+		else {
+			using JsonDocument baseline = JsonDocument.Parse(File.ReadAllText(baselineFile));
+			string takenAt = baseline.RootElement.GetProperty("TakenAt").GetString() ?? "?";
+			string builds = string.Join("\n", baseline.RootElement.GetProperty("Facts").GetProperty("Builds").EnumerateArray().Select(e => e.GetString()));
+			string knownGo = Regex.Match(builds, @"go\.vow\.app build (\S+)").Groups[1].Value;
+			string knownPro = Regex.Match(builds, @"pro\.vow\.app scripts (.+)").Groups[1].Value.Trim();
+
+			using JsonDocument latest = JsonDocument.Parse(Require(await SendAsync(stepNumber, "check the go.vow.app build",
+				ApiRequest(HttpMethod.Get, $"{Vow.GoOrigin}/_nuxt/builds/latest.json", Vow.GoOrigin), TimeSpan.FromMilliseconds(OptionalTimeoutMs), quiet: true)).Body);
+			string goBuild = latest.RootElement.GetProperty("id").GetString() ?? "";
+			DateTime builtAt = DateTimeOffset.FromUnixTimeMilliseconds(latest.RootElement.GetProperty("timestamp").GetInt64()).LocalDateTime;
+			string proPage = Require(await SendAsync(stepNumber, "check the pro.vow.app scripts", PageRequest($"{Vow.ProOrigin}/public/nbc"),
+				TimeSpan.FromMilliseconds(OptionalTimeoutMs), quiet: true)).Body;
+			string proScripts = string.Join(" ", Regex.Matches(proPage, "<script[^>]*src=\"/_nuxt/([^\"]+)\"").Select(m => m.Groups[1].Value));
+
+			var changed = new List<string>();
+			if (goBuild != knownGo) changed.Add($"go.vow.app (the registration page) has build {goBuild}, built {builtAt:ddd MMM d HH:mm}; the baseline has {knownGo}");
+			if (proScripts != knownPro) changed.Add($"pro.vow.app (the show list) has scripts {proScripts}; the baseline has {knownPro}");
+			if (changed.Count == 0) {
+				color = ConsoleColor.Green;
+				message = $"Build check OK: vow.app has the same code as in the VowProbe baseline of {takenAt} (go.vow.app build {goBuild[..Math.Min(8, goBuild.Length)]}).";
+			}
+			else {
+				color = ConsoleColor.Red;
+				message = $"Build check: VOW.APP HAS NEW CODE since the VowProbe baseline of {takenAt}. This script may not copy the site correctly any more."
+					+ string.Concat(changed.Select(c => $"\r\n    {c}"))
+					+ "\r\n    Run \"dotnet run scripts/VowProbe.cs\" to see what changed, and watch this run closely.";
+			}
+		}
+	}
+	catch (Exception ex) {
+		color = ConsoleColor.Yellow;
+		message = $"Build check: could not compare the builds ({Excerpt(ex.Message, 120)}). Will try again.";
+	}
+	if (message == lastBuildCheck) return;
+	lastBuildCheck = message;
+	LeaveCountdownLine();
+	Console.WriteLineEx($"[{color}]{message}[Restore]");
+	LogLn($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {message}");
+}
+
+// The folder this script is in (scripts/), wherever it is run from: the compiler fills in the source file's path.
+string ScriptsFolder([CallerFilePath] string sourceFile = "") => Path.GetDirectoryName(sourceFile)!;
 
 
 // ================================
