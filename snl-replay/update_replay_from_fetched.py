@@ -1,5 +1,5 @@
 """Dev-time only: puts the pages and files the real servers served on 2026-12-03 into replay-data/, in place of the October capture's.
-Run it from any folder:  python snl-replay/update_replay_from_fetched.py   (running it again changes nothing)
+Run it from any folder:  python snl-replay/update_replay_from_fetched.py [--fetched DIR] [--out DIR]   (running it again changes nothing)
 Input: saz/vow/snl_dec_03/fetched/ (git-ignored), fetched by hand with curl on 2026-12-03, because no capture of a whole registration with the
 new code exists (snl_12_03.saz starts after the open). Layout: one folder per host, the files under their own names:
   snlstandby.nbcuni.com/index.html             the page with the iframe                       -> /
@@ -13,17 +13,24 @@ What it changes: the three pages' bodies (same files, same index entries), and A
 (the old build's files are deleted, the new ones added). It keeps the API answers (api.vow.app: still the October ones; SnlReplay.cs adds the
 access key), pro.vow.app's font (the same URL is still served), and the images. Text bodies get the same treatment as in extract_saz_replay.py:
 absolute URLs of the four app hosts -> the replay origin placeholder."""
-import json, pathlib, re
+import argparse, json, pathlib, re
 
 HERE = pathlib.Path(__file__).resolve().parent     # the snl-replay folder
-FETCHED = HERE.parent / 'saz' / 'vow' / 'snl_dec_03' / 'fetched'
-OUT = HERE / 'replay-data'
+# --fetched / --out: another input folder (laid out as above, e.g. a download of scripts/VowProbe.cs) and another replay-data folder (VowProbe
+# tests a new build on a copy). The defaults are the 2026-12-03 files and this folder's replay-data.
+_args = argparse.ArgumentParser(description='Puts fetched site files into a replay-data folder (see the top of this file).')
+_args.add_argument('--fetched', type=pathlib.Path, default=HERE.parent / 'saz' / 'vow' / 'snl_dec_03' / 'fetched')
+_args.add_argument('--out', type=pathlib.Path, default=HERE / 'replay-data')
+_args = _args.parse_args()
+FETCHED = _args.fetched.resolve()
+OUT = _args.out.resolve()
 PLACEHOLDER = '__REPLAY_ORIGIN__'
 ORIGIN = re.compile(r'https?:(?:\\?/){2}(?:snlstandby\.nbcuni\.com|pro\.vow\.app|go\.vow\.app|api\.vow\.app)')
 # content types as the real servers send them (go.vow.app's in the October capture)
 CTYPE = {
     ('go.vow.app', '.js'): 'text/javascript; charset=utf-8', ('go.vow.app', '.css'): 'text/css; charset=utf-8',
-    ('go.vow.app', '.woff2'): 'font/woff2', ('go.vow.app', '.json'): 'application/json',
+    ('go.vow.app', '.woff2'): 'font/woff2', ('go.vow.app', '.ttf'): 'font/ttf', ('go.vow.app', '.json'): 'application/json',
+    ('go.vow.app', '.png'): 'image/png', ('go.vow.app', '.jpg'): 'image/jpeg', ('go.vow.app', '.svg'): 'image/svg+xml',
     ('pro.vow.app', '.js'): 'application/javascript; charset=UTF-8', ('pro.vow.app', '.png'): 'image/png', ('pro.vow.app', '.jpg'): 'image/jpeg',
 }
 PAGES = {('snlstandby.nbcuni.com', 'index.html'), ('pro.vow.app', 'public_nbc.html'), ('go.vow.app', 'registration_page.html')}

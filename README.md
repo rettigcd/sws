@@ -1,3 +1,16 @@
+# SNL Standby: before each show
+
+On the Tuesday or Wednesday before a show (and again Thursday around 09:30), from the repo root:
+
+```
+dotnet run scripts/VowProbe.cs
+```
+
+- **"No changes"**: nothing to do.
+- **New code on vow.app**: it is downloaded and tested at once against the replay server (the real page in Chrome, and `VowTickets.cs` in every mode), and it prints **NEXT STEPS**. In short: fix what the report points at (give the output to an AI if you like), run the same command again until the replay test passes, then run `dotnet run scripts/VowProbe.cs -- --accept` and commit.
+
+Details: the top of `scripts/VowProbe.cs`. Needs dotnet, python, node and Chrome.
+
 # SAZ Request/Response Planner
 
 This utility scans a Fiddler `.saz` archive and produces a JSON plan describing how to regenerate similar requests and verify responses.

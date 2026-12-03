@@ -3,7 +3,11 @@
 // started sending an access key; its code was deployed on Tuesday 2026-12-01, two days before the open, and nothing looked. Run this on the
 // Tuesday or Wednesday before a show, and again on Thursday around 09:30.
 //
-// Run:      dotnet run scripts/VowProbe.cs [-- [--full] [--accept] [--from=DIR] [--out=DIR] [--baseline=FILE] [--help]]
+// Run:      dotnet run scripts/VowProbe.cs [-- [--accept] [--test-replay] [--full] [--from=DIR] [--out=DIR] [--baseline=FILE] [--help]]
+// THE WEEKLY ROUTINE (all of it starts with the one command above):
+//   - "No changes": nothing to do.
+//   - New code: it is downloaded and tested at once in the replay server (step 4 below), and NEXT STEPS are printed: fix what the report points
+//     at, run it again to re-test, and when everything passes run it with --accept (new baseline + the new build into snl-replay/replay-data/), commit.
 // What it does:
 //   1. Quick look (3 small files): go.vow.app's build id (/_nuxt/builds/latest.json, the Nuxt 3 registration app), the script names of
 //      pro.vow.app/public/nbc (the show list page, Nuxt 2: new names = new code), and the iframe of snlstandby.nbcuni.com. Plus the show list
@@ -15,13 +19,20 @@
 //      so facts are names of fields, paths and settings, not code.
 //   3. Compares the facts with the baseline (scripts/VowProbe.baseline.json, tracked by git) and prints what was added (+) and removed (-).
 //      The downloaded files are kept in saz/vow/probe/<date_time>/ (git-ignored), laid out like saz/vow/snl_dec_03/fetched/, so
-//      snl-replay/update_replay_from_fetched.py can put them into the replay server once copied there.
+//      snl-replay/update_replay_from_fetched.py can put them into the replay server (it takes --fetched=<that folder>).
+//   4. If the build changed (until --accept), or with --test-replay: the REPLAY TEST (class ReplayTest). A copy of snl-replay/replay-data/ (in
+//      <download>/replay-test/) gets the new build, a replay server runs on that copy on a free port, then snl-replay/browser-check.mjs drives the
+//      new page in Chrome (its calls must match the replay's field table in SnlReplay.cs) and VowTickets.cs runs in every mode (each must register
+//      with no notes). The real replay-data/ is not touched. Needs python, node and Chrome; npm install for browser-check.mjs is done if needed.
 // --full:   download and compare the code even when the build ids are the same as the baseline's.
-// --accept: after comparing, make what was found the new baseline (do it once the change is understood and the scripts are fixed).
+// --test-replay: download the code and run the replay test even when nothing changed (to check that the setup works).
+// --accept: after comparing, make what was found the new baseline, and put the downloaded build into snl-replay/replay-data/ (do it once the change
+//           is understood and the scripts are fixed; then commit both).
 // --from=DIR: read the files from DIR (laid out like saz/vow/snl_dec_03/fetched/) instead of the web. The show list API is not checked.
 // --out=DIR: where to keep the downloaded files (default saz/vow/probe/<yyyy-MM-dd_HHmmss>). Nothing is kept with --from or after a quick look.
 // --baseline=FILE: compare with FILE instead of scripts/VowProbe.baseline.json. If the file does not exist, it is created from this run.
-// Exit code: 0 = nothing changed (or baseline created), 1 = something changed, 2 = error.
+// Exit code: 0 = nothing changed and the replay test (if run) passed, or --accept, or baseline created; 1 = something changed or the replay test
+//           found problems; 2 = error.
 // Show list fields: an event has different fields depending on its status (register_url only once open), so only NEW field names are reported;
 //           the baseline keeps every name ever seen.
 // Every request is a plain GET of a public file or the public show list, with a browser User-Agent (Cloudflare refuses others with 403).
@@ -35,15 +46,16 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 string? from = null, outDir = null;
-bool accept = false, full = false;
+bool accept = false, full = false, testReplay = false;
 string baselinePath = Path.Combine(Site.RepoRoot(), "scripts", "VowProbe.baseline.json");
 foreach (var a in args) {
-	if (a is "--help" or "-h" or "/?") { Console.WriteLine("Usage: dotnet run scripts/VowProbe.cs -- [--full] [--accept] [--from=DIR] [--out=DIR] [--baseline=FILE]   (details at the top of the file)"); return 0; }
+	if (a is "--help" or "-h" or "/?") { Console.WriteLine("Usage: dotnet run scripts/VowProbe.cs -- [--accept] [--test-replay] [--full] [--from=DIR] [--out=DIR] [--baseline=FILE]   (details at the top of the file)"); return 0; }
 	else if (a.StartsWith("--from=")) from = Path.GetFullPath(a["--from=".Length..]);
 	else if (a.StartsWith("--out=")) outDir = Path.GetFullPath(a["--out=".Length..]);
 	else if (a.StartsWith("--baseline=")) baselinePath = Path.GetFullPath(a["--baseline=".Length..]);
 	else if (a == "--accept") accept = true;
 	else if (a == "--full") full = true;
+	else if (a == "--test-replay") { testReplay = true; full = true; }
 	else { Out.Line($"Unknown parameter: {a} (see --help)", ConsoleColor.Red); return 2; }
 }
 
@@ -131,16 +143,169 @@ try {
 		now.Save(Path.Combine(outDir, "fingerprint.json"));
 	}
 	if (changes == 0) Out.Line($"No changes since the baseline of {baseline.TakenAt}.", ConsoleColor.Green);
-	else Out.Line($"{changes} change(s) since the baseline of {baseline.TakenAt}.{(accept ? "" : " Once understood, run again with --accept.")}", ConsoleColor.Magenta);
+	else Out.Line($"{changes} change(s) since the baseline of {baseline.TakenAt}.", ConsoleColor.Magenta);
+
+	// 4. new code: test the new build in the replay server (a copy of replay-data), with the browser and with VowTickets
+	bool newCode = !buildsSame;
+	bool saved = outDir != null && Directory.Exists(outDir);
+	bool replayOk = true;
+	if (saved && (testReplay || (newCode && !accept)))
+		replayOk = await ReplayTest.RunAsync(outDir!);
+
 	if (accept) {
 		foreach (var l in baseline.Get(Cat.ShowList)) now.Add(Cat.ShowList, l);   // keep every field name ever seen
 		now.Save(baselinePath);
 		Out.Line($"Baseline updated: {baselinePath}", ConsoleColor.Green);
+		if (saved && newCode) await ReplayTest.ApplyAsync(outDir!);
 	}
-	return changes == 0 || accept ? 0 : 1;
+	else if (changes > 0 || !replayOk) {
+		Out.Line("");
+		Out.Line("NEXT STEPS", ConsoleColor.Magenta);
+		Out.Line($"  1. Fix what the report above points at: the scripts (scripts/VowTickets.cs, scripts/SnlStandby.user.js) and, if the browser check had");
+		Out.Line($"     notes, the field table in snl-replay/SnlReplay.cs. The new site files are in {outDir ?? "(not downloaded)"}.");
+		Out.Line($"     (With an AI: give it this output and that folder.) Then run this again to re-test; it tests until you accept.");
+		Out.Line($"  2. When everything passes: dotnet run scripts/VowProbe.cs -- --accept");
+		Out.Line($"     That makes this the new baseline and puts the new build into snl-replay/replay-data/. Then commit.");
+	}
+	return accept || (changes == 0 && replayOk) ? 0 : 1;
 } catch (Exception ex) {
 	Out.Line($"FAILED: {ex.Message}", ConsoleColor.Red);
 	return 2;
+}
+
+
+/// <summary>Tests a downloaded build in the replay server, without touching snl-replay/replay-data/: a copy of it gets the new build
+/// (update_replay_from_fetched.py), a replay server runs on that copy, then snl-replay/browser-check.mjs (the page's own calls against the
+/// replay's field table) and VowTickets.cs in every mode (the script's calls). The programs' output goes to files in &lt;download&gt;/replay-test/.</summary>
+static class ReplayTest {
+	static readonly string Repo = Site.RepoRoot();
+	static readonly string[] Modes = ["min", "partial", "full", "fast"];
+
+	public static async Task<bool> RunAsync(string download) {
+		string work = Path.Combine(download, "replay-test");
+		Out.Line("");
+		Out.Line($"REPLAY TEST of the new build (everything runs on this computer; the output of each program is in {work})", ConsoleColor.Cyan);
+		if (Directory.Exists(work)) Directory.Delete(work, true);
+		string data = Path.Combine(work, "replay-data");
+		CopyFolder(Path.Combine(Repo, "snl-replay", "replay-data"), data);
+		var (code, output) = await Run("python", ["-I", Path.Combine(Repo, "snl-replay", "update_replay_from_fetched.py"), "--fetched", download, "--out", data],
+			work, "update-replay-data", TimeSpan.FromMinutes(2));
+		if (code != 0) { Out.Line($"  Could not put the new build into the replay copy: {Last(output)}", ConsoleColor.Red); return false; }
+		Out.Line("  replay copy updated to the new build");
+
+		if (!Directory.Exists(Path.Combine(Repo, "snl-replay", "node_modules", "playwright-core"))) {
+			Out.Line("  installing playwright-core for the browser check (once)...");
+			(code, output) = await Run("cmd.exe", ["/c", "npm", "install", "--no-audit", "--no-fund"], Path.Combine(Repo, "snl-replay"), "npm-install", TimeSpan.FromMinutes(5));
+			if (code != 0) { Out.Line($"  npm install failed: {Last(output)}", ConsoleColor.Red); return false; }
+		}
+
+		int port = FreePort();
+		using var server = Start("dotnet", ["run", Path.Combine(Repo, "snl-replay", "SnlReplay.cs"), "--", "--port", port.ToString(), "--no-load"], work, "replay-server");
+		bool ok = true;
+		try {
+			using var http = new HttpClient { BaseAddress = new Uri($"http://localhost:{port}") };
+			if (!await WaitForServer(http, server, TimeSpan.FromMinutes(3))) { Out.Line("  the replay server did not start (see replay-server.txt)", ConsoleColor.Red); return false; }
+			Out.Line($"  replay server running on port {port}");
+
+			// the page itself: its calls must get no notes, or the field table in SnlReplay.cs is out of date
+			(code, output) = await Run("node", [Path.Combine(Repo, "snl-replay", "browser-check.mjs"), $"--port={port}", "--open-in=3"], work, "browser-check", TimeSpan.FromMinutes(4));
+			Out.Line(code switch {
+				0 => "  Browser check: OK. The page sends what the replay's field table expects.",
+				1 => "  Browser check: NOTES. The page's calls do not match the field table in snl-replay/SnlReplay.cs (update the table):",
+				_ => "  Browser check: FAILED. The page could not be driven through the registration (its buttons or form changed?",
+			}, code == 0 ? ConsoleColor.Green : ConsoleColor.Red);
+			if (code == 2) Out.Line("     SnlStandby.user.js finds them the same way, so it is likely broken too):", ConsoleColor.Red);
+			if (code != 0) foreach (var l in output.Split('\n').Select(l => l.TrimEnd()).Where(l => l.Length > 0)) Out.Line($"     {l}");
+			ok &= code == 0;
+
+			// the script: every mode must register with no notes and no refusals
+			string config = Path.Combine(work, "test-config.json");
+			File.WriteAllText(config, """{ "Show": "Live", "FirstName": "Test", "LastName": "Person", "Email": "test@example.com", "GroupSize": 2 }""");
+			foreach (var mode in Modes) {
+				await http.GetStringAsync("/__replay/checks?clear=1");
+				(code, output) = await Run("dotnet", ["run", Path.Combine(Repo, "scripts", "VowTickets.cs"), "--", $"--config={config}", $"--mode={mode}",
+					$"--replay={port}", "--open-in=2"], work, $"vowtickets-{mode}", TimeSpan.FromMinutes(3));
+				var notes = JsonNode.Parse(await http.GetStringAsync("/__replay/checks"))!["notes"]!.AsArray().Select(n => (string)n!).ToList();
+				bool registered = output.Contains("REGISTERED");
+				bool good = code == 0 && registered && notes.Count == 0;
+				Out.Line($"  VowTickets --mode={mode}: {(registered ? "registered" : "DID NOT REGISTER")}, {(notes.Count == 0 ? "no notes" : $"{notes.Count} note(s)")}",
+					good ? ConsoleColor.Green : ConsoleColor.Red);
+				foreach (var n in notes) Out.Line($"     {n}");
+				if (!registered) Out.Line($"     {Last(output)}");
+				ok &= good;
+			}
+			Out.Line("  (SnlStandby.user.js is not run here: test it in Chrome against a replay server, see its header.)");
+		} finally {
+			try { server.Kill(entireProcessTree: true); } catch (Exception) { }
+		}
+		Out.Line(ok ? "REPLAY TEST PASSED" : "REPLAY TEST FOUND PROBLEMS", ok ? ConsoleColor.Green : ConsoleColor.Red);
+		return ok;
+	}
+
+	/// <summary>--accept: the downloaded build goes into snl-replay/replay-data/ itself.</summary>
+	public static async Task ApplyAsync(string download) {
+		var (code, output) = await Run("python", ["-I", Path.Combine(Repo, "snl-replay", "update_replay_from_fetched.py"), "--fetched", download],
+			download, "update-replay-data-accepted", TimeSpan.FromMinutes(2));
+		if (code == 0) Out.Line("snl-replay/replay-data/ now has the new build. Commit it together with scripts/VowProbe.baseline.json.", ConsoleColor.Green);
+		else Out.Line($"Could not put the new build into snl-replay/replay-data/: {Last(output)}", ConsoleColor.Red);
+	}
+
+	static string Last(string output) => output.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? "(no output)";
+
+	static int FreePort() {
+		var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+		l.Start();
+		int port = ((IPEndPoint)l.LocalEndpoint).Port;
+		l.Stop();
+		return port;
+	}
+
+	static async Task<bool> WaitForServer(HttpClient http, System.Diagnostics.Process server, TimeSpan limit) {
+		var end = DateTime.Now + limit;
+		while (DateTime.Now < end && !server.HasExited) {
+			try { await http.GetStringAsync("/__replay/checks"); return true; } catch (HttpRequestException) { }
+			await Task.Delay(1000);
+		}
+		return false;
+	}
+
+	static void CopyFolder(string from, string to) {
+		foreach (var dir in Directory.GetDirectories(from, "*", SearchOption.AllDirectories)) Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, dir)));
+		Directory.CreateDirectory(to);
+		foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories)) File.Copy(file, Path.Combine(to, Path.GetRelativePath(from, file)));
+	}
+
+	/// <summary>Starts a program whose output goes to &lt;cwd&gt;/&lt;name&gt;.txt.</summary>
+	static System.Diagnostics.Process Start(string exe, IEnumerable<string> args, string cwd, string name) {
+		var psi = new System.Diagnostics.ProcessStartInfo(exe) { WorkingDirectory = cwd, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+		foreach (var a in args) psi.ArgumentList.Add(a);
+		Directory.CreateDirectory(cwd);
+		var file = new StreamWriter(Path.Combine(cwd, name + ".txt")) { AutoFlush = true };
+		var p = new System.Diagnostics.Process { StartInfo = psi, EnableRaisingEvents = true };
+		p.OutputDataReceived += (_, e) => { if (e.Data != null) lock (file) file.WriteLine(e.Data); };
+		p.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (file) file.WriteLine(e.Data); };
+		p.Exited += (_, _) => { p.WaitForExit(); lock (file) file.Dispose(); };
+		p.Start();
+		p.BeginOutputReadLine();
+		p.BeginErrorReadLine();
+		return p;
+	}
+
+	/// <summary>Runs a program to the end (killed after limit); its output also goes to &lt;cwd&gt;/&lt;name&gt;.txt.</summary>
+	static async Task<(int code, string output)> Run(string exe, IEnumerable<string> args, string cwd, string name, TimeSpan limit) {
+		var psi = new System.Diagnostics.ProcessStartInfo(exe) { WorkingDirectory = cwd, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+		foreach (var a in args) psi.ArgumentList.Add(a);
+		Directory.CreateDirectory(cwd);
+		using var p = System.Diagnostics.Process.Start(psi)!;
+		var stdout = p.StandardOutput.ReadToEndAsync();
+		var stderr = p.StandardError.ReadToEndAsync();
+		using var cancel = new CancellationTokenSource(limit);
+		try { await p.WaitForExitAsync(cancel.Token); }
+		catch (OperationCanceledException) { try { p.Kill(entireProcessTree: true); } catch (Exception) { } }
+		string output = (await stdout) + (await stderr);
+		File.WriteAllText(Path.Combine(cwd, name + ".txt"), output);
+		return (p.HasExited && !cancel.IsCancellationRequested ? p.ExitCode : -1, output);
+	}
 }
 
 
