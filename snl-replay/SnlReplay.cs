@@ -3,7 +3,9 @@
 #:property PublishAot=false
 // Local replay of the captured SNL Standby / vow.app sign-up pages (saz/vow/snl_oct_08), for testing SnlStandby.user.js
 // when the real servers are not available. Spec: docs/capture-specific-spa-replay-spec.md. The .saz is NOT needed at run time:
-// extract_saz_replay.py (in this folder) turned it into replay-data/ (index.json + bodies/).
+// extract_saz_replay.py (in this folder) turned it into replay-data/ (index.json + bodies/). Then update_replay_from_fetched.py replaced the
+// pages and their scripts / styles / fonts with what the real servers served on 2026-12-03 (go.vow.app build 6ffdaf02 of 2026-12-01, the one that
+// sends the access key; fetched by hand into saz/vow/snl_dec_03/fetched/). The API answers are still the October capture's.
 //
 // Log:  everything printed is also written to replay_<date>_<time>.log in the current folder (git-ignored; with dotnet run that is the snl-replay/ folder), with timestamps, the bodies of
 //       PUT/POST requests, and the Host/Referer of unmatched requests, for later analysis. Search it for "UNMATCHED" and "SYNTHESIZED".
@@ -67,8 +69,8 @@
 // call: ?key= on load-for-visitor (also the reload with ?attendee=N&key=), "key" in the RSVP and log-interaction bodies, and the journey answer carries
 // it as journey.access_key. Here each show gets a new random 8-character key at every start and /__replay/open-in/N (printed with the ids), in its
 // register_url and access_key. The key is checked on the registration page, load-for-visitor, the RSVP and log-interaction. A missing or wrong key
-// is only LOGGED by default, because the replayed registration page is the October capture, whose code does not send the key (only scripts like
-// VowTickets.cs do). --require-key refuses it instead with a 403 (made up: what the real server answers is not known).
+// is only LOGGED by default; --require-key refuses it instead with a 403 (made up: what the real server answers is not known). The replayed
+// registration page is the 2026-12-03 one and sends the key itself, so --require-key catches the calls a SCRIPT makes without it.
 //
 // Not replayed (404 or failing silently): the Pusher WebSocket, fonts.googleapis.com, FullStory, Google Analytics -- those were not
 // extracted. The page keeps working without them.
@@ -103,8 +105,8 @@ string[] helpLines = {
 	"  --no-load        Turn the under-load delays off. By default those slow calls each wait a flat 5 s before they are answered.",
 	"  --open           Open the site in the default browser when the server starts.",
 	"  --port N         Listen on port N. Without it: the first free one of 50219, 45244, 45840, else a random free port.",
-	"  --require-key    Refuse (403) a registration call whose access key is missing or wrong. Without it the problem is only logged (the",
-	"                   replayed October page does not send the key; scripts such as VowTickets.cs do).",
+	"  --require-key    Refuse (403) a registration call whose access key is missing or wrong, as the real site probably does. Without it",
+	"                   the problem is only logged. The replayed page sends the key, so this catches scripts that do not.",
 	"  --rsvp ok|full   How the RSVP is answered. ok (the default): success, with a booking number that grows with the time since the show",
 	"                   opened (sold out after 300). full: every RSVP gets the captured \"event is full\" answer (422).",
 	"",
