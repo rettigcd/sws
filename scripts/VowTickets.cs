@@ -781,22 +781,39 @@ async Task Step4_PollUntilOpen(Context context, int intervalMs = 250, int maxInF
 	int polls = 0;
 	WriteWarning($"\"{context.SelectedEvent.Name}\" is {context.SelectedEvent.Status}. Polling every {intervalMs} ms "
 		+ $"(up to {maxInFlight} at once) for up to {timeLimitMinutes} minutes (Control-C to exit).");
+	LeaveCountdownLine();   // the status line starts on a line of its own
 
 	// Each poll gives up after PollTimeoutMs (so a hung one frees its slot), and all polls still out are called off when this method ends (a winner, an error or Control-C).
 	using var pollStop = new CancellationTokenSource();
 
 	async Task<(int Number, List<VowEvent>? Events)> PollOnceAsync(int number) {
 		try {
-			string json = Require(await SendAsync(4, $"poll {number}", EventsListRequest(), TimeSpan.FromMilliseconds(PollTimeoutMs), pollStop.Token)).Body;
+			// quiet: no line per poll on the console (the status line below says how it goes); every poll is still in the log
+			string json = Require(await SendAsync(4, $"poll {number}", EventsListRequest(), TimeSpan.FromMilliseconds(PollTimeoutMs), pollStop.Token, quiet: true)).Body;
 			return (number, ParseEvents(json));
 		}
 		catch (OperationCanceledException) when (pollStop.IsCancellationRequested) {
 			return (number, null);	// called off because the polling is over
 		}
 		catch (Exception ex) {
+			LeaveCountdownLine();
 			Console.WriteLineEx($"   poll {number} failed ({Excerpt(ex.Message, 200)}); the others continue");
 			return (number, null);
 		}
+	}
+
+	// The polling's one status line, rewritten in place (like the countdown before it): the latest answer, the polls out, and the time to the
+	// show's opening (or since it, if the list has not said "open" yet). Anything else printed meanwhile starts its own line (LeaveCountdownLine).
+	void ShowPollStatus(int number, string status, int outNow) {
+		string open = "";
+		if (showOpenTime is DateTime opensAt) {
+			TimeSpan toOpen = opensAt - DateTime.Now;
+			open = toOpen >= TimeSpan.Zero
+				? $"   Show Open In: [Bg::DarkBlue][{(toOpen < TimeSpan.FromMinutes(5) ? "Red" : "Green")}]{toOpen:hh\\:mm\\:ss}[Restore][Bg::Restore]"
+				: $"   the show opened {(-toOpen).TotalSeconds:0.0} s ago";
+		}
+		countdownShowing = true;
+		Console.WriteEx($"\r4. [Blue]poll[Restore] {number}: {status}, {outNow} out{open}        ");
 	}
 
 	// Control-C stops the polling with an OperationCanceledException (caught in the main block, which writes the log).
@@ -835,15 +852,19 @@ async Task Step4_PollUntilOpen(Context context, int intervalMs = 250, int maxInF
 				if (current.JourneyId != 0) {
 					context.Events = events;
 					context.SelectedEvent = current;
+					ShowPollStatus(number, current.Status, inFlight.Count);
+					LeaveCountdownLine();
 					Console.WriteLineEx($"   open in poll {number} (of {polls} started): status {current.Status}, journey {current.JourneyId}");
 					return;
 				}
+				ShowPollStatus(number, current.Status, inFlight.Count);
 			}
 		}
 	}
 	finally {
 		ctrlCStopsCleanly = false;
 		pollStop.Cancel();
+		LeaveCountdownLine();   // the status line ends here (a closed show, the time limit, Control-C)
 	}
 }
 
@@ -1156,9 +1177,11 @@ DateTime GetNextThursday10Am(int msOffset) {
 
 // The one status line of a numbered step ("11. submit RSVP: PUT ... -> 200"): the number, the step name in blue, then the details. Called once per step; the
 // extra lines a step prints (results, retries, warnings) are not step lines.
-void WriteStepLn(int stepNum, string stepName, string details) => Console.WriteLineEx($"{stepNum}. [Blue]{stepName}[Restore]: {details}");
+// Both start a new line first if the countdown or the polling status line is showing (they can come from calls running alongside it).
+void WriteStepLn(int stepNum, string stepName, string details) { LeaveCountdownLine(); Console.WriteLineEx($"{stepNum}. [Blue]{stepName}[Restore]: {details}"); }
 
 void WriteWarning(string message) {
+	LeaveCountdownLine();
 	Console.WriteLineEx($"[Red]   WARNING: [Restore]{message}");
 }
 
@@ -1338,6 +1361,7 @@ async Task RunOptionalAsync(int stepNumber, string label, Func<Task> action) {
 		await action();
 	}
 	catch (Exception ex) {
+		LeaveCountdownLine();
 		Console.Error.WriteLine($"{stepNumber}. {label}: browser-mimicking step failed and was skipped: {Excerpt(ex.Message, 300)}");
 	}
 }
