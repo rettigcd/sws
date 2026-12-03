@@ -76,6 +76,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 var JsonOptions = new JsonSerializerOptions {
 	PropertyNameCaseInsensitive = true,
@@ -112,6 +113,7 @@ const int PollTimeoutMs = 5000;		// the events list: each poll (they overlap, so
 const int JourneyTimeoutMs = 10000;	// load-for-visitor: slow at the go-live (6.7 s seen 2026-10-01), so it is not cut off early.
 const int JourneyBudgetSeconds = 30;	// retries of the journey load stop once this much time has passed since the first try (RetryBudgetSeconds is for the events list)
 const int OptionalTimeoutMs = 10000;	// the browser-mimicking calls (registration page, auth check, log-interaction): the RSVP does not depend on them
+const int PusherSettingsTimeoutMs = 5000;	// reading the Pusher key and cluster from go.vow.app at the start; the built-in ones are used if it takes longer
 // At the end of the run, how long to wait for the calls still in the background (page view, log-interaction reports, steps 12-13) to be answered.
 const int BackgroundWaitSeconds = 60;
 // The RSVP has NO limit of its own on purpose (it keeps HttpClient's 100 s): it is the one call that must not be cut off, because the server may be
@@ -133,6 +135,7 @@ string selectorText = "";	// what the selector looks for, in words: the config's
 string lastShowCheck = "";	// the text of the last show check that was printed; a check prints only when its result changes
 bool countdownShowing = false;	// the countdown line (rewritten in place, no newline) is the last thing on the screen
 bool firstShowCheck = true;	// the first show check always prints its step line; later ones only when something is wrong
+Task? pusherSettings = null;	// reading the Pusher key and cluster from go.vow.app (started at the start of the run; the Pusher connection waits for it)
 DateTime scriptStart = DateTime.Now;
 
 const string Usage = "Usage: dotnet run scripts/VowTickets.cs -- --config=FILE [--mode=min|partial|full|fast] [--no-submit] [--list] [--no-wait] [--title=TEXT] [--group-size=N] [--replay=PORT|URL] [--open-in=SECONDS] [--separate=SECONDS] [--proxy=PORT] [--no-proxy] [--help]   (--help describes each option)";
@@ -383,6 +386,12 @@ try {
 	if (openShowIn != null)
 		await OpenShowInAsync(openShowIn.Value);
 
+	// ---- the Pusher key and cluster from the site (modes that connect to Pusher), not waited for: step 8 waits for it ----
+	if (runConfig.Mode >= 2 && !Vow.IsReplay && !runConfig.ListOnly) {
+		pusherSettings = ReadPusherSettingsAsync();
+		background.Add(pusherSettings);
+	}
+
 	// ---- early check of the show name (again every ShowCheckEverySeconds during the wait) ----
 	if (runConfig.Wait && !runConfig.ListOnly && runTime > DateTime.Now)
 		await CheckShowNameAsync();
@@ -555,6 +564,9 @@ bool WaitUntilRunTime() {
 	return !stop.IsCancellationRequested;
 }
 
+// A check that prints while the countdown is showing starts a new line first: the countdown is rewritten in place, so its line is left alone.
+void LeaveCountdownLine() { if (countdownShowing) { countdownShowing = false; Console.WriteLineEx(""); } }
+
 // Cosmetic: never throws (it fails when the output is redirected to a file or a pipe).
 void SetCursorVisible(bool visible) {
 	try { Console.CursorVisible = visible; }
@@ -568,7 +580,7 @@ void SetCursorVisible(bool visible) {
 async Task CheckShowNameAsync() {
 	const int stepNumber = 2;
 	const string stepName = "check the show name";
-	void OwnLine() { if (countdownShowing) { countdownShowing = false; Console.WriteLineEx(""); } }   // the countdown is rewritten in place: leave its line alone
+	void OwnLine() => LeaveCountdownLine();
 	bool first = firstShowCheck;
 	firstShowCheck = false;
 	bool stepPrinted = false;
@@ -852,17 +864,52 @@ async Task Step5_OpenRegistrationPage(Context context) {
 	// GET https://go.vow.app/event/{uuid}/journeys/{journey_id}  -> the Nuxt single-page-app shell. Only load balancer cookies are set.
 	VowEvent selected = context.SelectedEvent!;
 	await RunOptionalAsync(5, "open registration page", async () => {
-		var request = new HttpRequestMessage(HttpMethod.Get, $"{Vow.GoOrigin}/event/{selected.Uuid}/journeys/{selected.JourneyId}{KeyParam(selected, '?')}") {
-			Version = HttpVersion.Version20, VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
-		};
-		AddBrowserHeaders(request);
-		request.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/apng,*/*;q=0.8");
-		request.Headers.TryAddWithoutValidation("Sec-Fetch-Dest", "document");
-		request.Headers.TryAddWithoutValidation("Sec-Fetch-Mode", "navigate");
-		request.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "cross-site");
-		request.Headers.TryAddWithoutValidation("Upgrade-Insecure-Requests", "1");
+		var request = PageRequest($"{Vow.GoOrigin}/event/{selected.Uuid}/journeys/{selected.JourneyId}{KeyParam(selected, '?')}");
 		Require(await SendAsync(5, "open registration page", request, TimeSpan.FromMilliseconds(OptionalTimeoutMs)));
 	});
+}
+
+// A page opened in the browser's address bar (a navigation), as opposed to the API calls (ApiRequest).
+HttpRequestMessage PageRequest(string url) {
+	var request = new HttpRequestMessage(HttpMethod.Get, url) { Version = HttpVersion.Version20, VersionPolicy = HttpVersionPolicy.RequestVersionOrLower };
+	AddBrowserHeaders(request);
+	request.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/apng,*/*;q=0.8");
+	request.Headers.TryAddWithoutValidation("Sec-Fetch-Dest", "document");
+	request.Headers.TryAddWithoutValidation("Sec-Fetch-Mode", "navigate");
+	request.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "cross-site");
+	request.Headers.TryAddWithoutValidation("Upgrade-Insecure-Requests", "1");
+	return request;
+}
+
+// Reads the Pusher app key and cluster from go.vow.app's page settings (window.__NUXT__.config: VUE_APP_PUSHER_APP_KEY and VUE_APP_PUSHER_APP_CLUSTER).
+// Every go.vow.app page has them, so the home page is read: the show's own page is not known before the open. With this the run follows vow.app if it
+// moves to another Pusher account. Never throws: on any failure the built-in values (Vow.BuiltInPusherKey and Vow.BuiltInPusherCluster) are used.
+async Task ReadPusherSettingsAsync() {
+	const int stepNumber = 2;
+	const string stepName = "read the Pusher settings";
+	ConsoleColor color = ConsoleColor.Yellow;
+	string message;
+	try {
+		var reply = await SendAsync(stepNumber, stepName, PageRequest($"{Vow.GoOrigin}/"), TimeSpan.FromMilliseconds(PusherSettingsTimeoutMs), quiet: true);
+		string page = Require(reply).Body;
+		string key = Regex.Match(page, "VUE_APP_PUSHER_APP_KEY:\"([^\"]+)\"").Groups[1].Value;
+		string cluster = Regex.Match(page, "VUE_APP_PUSHER_APP_CLUSTER:\"([^\"]+)\"").Groups[1].Value;
+		if (key == "" || cluster == "")
+			throw new InvalidOperationException("the page has no VUE_APP_PUSHER_APP_KEY or VUE_APP_PUSHER_APP_CLUSTER");
+		Vow.PusherKey = key;
+		Vow.PusherCluster = cluster;
+		bool same = key == Vow.BuiltInPusherKey && cluster == Vow.BuiltInPusherCluster;
+		if (same) color = ConsoleColor.Green;
+		message = same
+			? $"Pusher settings from {Vow.GoOrigin}: key {key}, cluster {cluster} (the same as the built-in ones)."
+			: $"Pusher settings from {Vow.GoOrigin}: key {key}, cluster {cluster}: CHANGED (built in: key {Vow.BuiltInPusherKey}, cluster {Vow.BuiltInPusherCluster}). The new ones are used; update Vow.BuiltInPusherKey/Cluster.";
+	}
+	catch (Exception ex) {
+		message = $"Pusher settings: could not read them from {Vow.GoOrigin} ({Excerpt(ex.Message, 120)}); the built-in ones are used (key {Vow.PusherKey}, cluster {Vow.PusherCluster}).";
+	}
+	LeaveCountdownLine();
+	Console.WriteLineEx($"[{color}]{message}[Restore]");
+	LogLn($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {message}");
 }
 
 async Task Step6_CheckAuthUser(Context context) {
@@ -889,6 +936,7 @@ async Task Step8_ConnectPusher(Context context, bool keepAlive = false) {
 	// The socket id is sent as X-Socket-ID on the log-interaction and RSVP calls (Laravel uses it to skip the sender when it broadcasts).
 	// No channel is subscribed to in the capture, so the socket only needs to stay open; it is disposed when the script ends.
 	if (Vow.IsReplay) { WriteStepLn(8, "connect pusher", "skipped (the replay server has no Pusher; no X-Socket-ID is sent)"); return; }
+	if (pusherSettings != null) await pusherSettings;	// the key and cluster read from the site; normally done long before (it never throws)
 	await RunOptionalAsync(8, "connect pusher", async () => {
 		var socket = new ClientWebSocket();
 		socket.Options.SetRequestHeader("Origin", Vow.GoOrigin);
@@ -1247,9 +1295,11 @@ public static class Vow {
 	public const string SnlSlug = "nbc";
 
 	// ---- Pusher ----
-	/// <summary>Public Pusher app key (it is in the site's JavaScript) and cluster. May change if vow.app changes Pusher accounts.</summary>
-	public const string PusherKey = "a7fadfa6cfe13872810f";
-	public const string PusherCluster = "us2";
+	/// <summary>Public Pusher app key and cluster, as go.vow.app's page settings had them from September to December 2026. Each run reads the current
+	/// ones from the page (ReadPusherSettingsAsync), in case vow.app changes Pusher accounts; these are used when that fails.</summary>
+	public const string BuiltInPusherKey = "a7fadfa6cfe13872810f", BuiltInPusherCluster = "us2";
+	public static string PusherKey { get; set; } = BuiltInPusherKey;
+	public static string PusherCluster { get; set; } = BuiltInPusherCluster;
 	/// <summary>WebSocket URL; protocol 7, pusher-js 8.4.0 as go.vow.app sent it.</summary>
 	public static string PusherUrl => $"wss://ws-{PusherCluster}.pusher.com/app/{PusherKey}?protocol=7&client=js&version=8.4.0&flash=false";
 
