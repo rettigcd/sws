@@ -86,10 +86,10 @@
 // are rewritten to this server). The replayed pages' code also connects to other services by their real addresses, which are not rewritten,
 // so in a normal browser these requests go out to the internet (checked 2026-12-03, both the show list page and the registration page):
 //   wss://ws-us2.pusher.com/app/<vow.app's key> (and sockjs-us2.pusher.com, Pusher's fallback): a real Pusher connection; no channel is joined.
-//   https://edge.fullstory.com/s/fs.js: FullStory session recording (vow.app's account), loaded by a snippet in the vow.app code; it records
-//     the session, which can include what is typed into the form. Test with made-up names and emails.
+//   (FullStory, the session recording of vow.app's account: NOT reached any more. The vow.app code's loader for https://edge.fullstory.com/s/fs.js
+//    is pointed at an empty /__replay/fs.js on this server when the scripts are served; see FullStoryScript. The start-up lines say whether it was found.)
 //   https://fonts.googleapis.com: fonts.
-// None of their files are in replay-data/. The pages work without them. browser-check.mjs and userscript-check.mjs block everything that is not
+// None of their files are in replay-data/. The pages work without them. A test by hand with Pusher and the fonts going out is harmless. browser-check.mjs and userscript-check.mjs block everything that is not
 // localhost, so the automated checks never reach them.
 
 using System.Diagnostics;
@@ -222,10 +222,21 @@ string IssueJourneyIds(Show show, string text) => ReplaceNumbers(text, CapturedS
 bool IsText(Captured c) => c.ContentType.StartsWith("text/") || c.ContentType.StartsWith("application/json") || c.ContentType.StartsWith("application/javascript");
 
 string origin = $"http://localhost:{port}";
+// FullStory (session recording): the vow.app scripts load https://edge.fullstory.com/s/fs.js with a snippet ( _fs_script="edge.fullstory.com/s/fs.js"
+// ... src="https://"+_fs_script ). Here it loads an empty script from this server instead (/__replay/fs.js), so nothing is recorded or sent
+// to FullStory: the address is rewritten, and "https://" becomes "//" (the page's own http). Done when serving; replay-data/ keeps the original.
+const string FullStoryScript = "\"edge.fullstory.com/s/fs.js\"", FullStoryScheme = "\"https://\"+_fs_script";
+int fullStoryRewrites = 0;
 foreach (var c in captured) {
 	c.Body = File.ReadAllBytes(Path.Combine(dataDir, c.File));
+	if (!IsText(c)) continue;
 	// the extractor replaced every https://<original host> in text bodies with this placeholder
-	if (IsText(c)) c.Body = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(c.Body).Replace("__REPLAY_ORIGIN__", origin));
+	string text = Encoding.UTF8.GetString(c.Body).Replace("__REPLAY_ORIGIN__", origin);
+	if (text.Contains(FullStoryScript)) {
+		text = text.Replace(FullStoryScript, $"\"localhost:{port}/__replay/fs.js\"").Replace(FullStoryScheme, "\"//\"+_fs_script");
+		fullStoryRewrites++;
+	}
+	c.Body = Encoding.UTF8.GetBytes(text);
 }
 
 var dress = shows[0];
@@ -488,6 +499,14 @@ app.Run(async http => {
 		}
 	}
 
+	// FullStory's script, replaced by an empty one (see FullStoryScript): the pages load it instead of https://edge.fullstory.com/s/fs.js
+	if (path == "/__replay/fs.js") {
+		http.Response.ContentType = "application/javascript; charset=utf-8";
+		http.Response.Headers["Cache-Control"] = "no-store";
+		await http.Response.WriteAsync("// FullStory, replaced by the replay server: this does nothing, so nothing is recorded or sent.\n");
+		return;
+	}
+
 	// test control: /__replay/checks answers the notes and refusals of the field check since the start (or the last ?clear=1) as JSON
 	// {"notes":[...]}; with ?clear=1 they are forgotten after answering. browser-check.mjs uses it.
 	if (path == "/__replay/checks") {
@@ -722,6 +741,8 @@ await app.StartAsync();
 ScheduleFlipLogs();
 Console.WriteLineEx($"Replay server running at [Cyan]{startUrl}[Restore]");
 LogShowIds();
+if (fullStoryRewrites > 0) Console.WriteLineEx($"   FullStory: {fullStoryRewrites} script(s) load the empty /__replay/fs.js instead of edge.fullstory.com.");
+else Console.WriteLineEx("   [Yellow]FullStory: its loader was not found in the scripts (did vow.app change it?), so the pages may still load the real one from edge.fullstory.com.[Restore]");
 Console.WriteLineEx($"   The show list opens at [DarkYellow]{OpenAt().ToLocalTime():ddd MMM d HH:mm:ss}[Restore]. Sets a sooner time with /__replay/open-in/N.");
 if (failures) Console.WriteLineEx($"   Failures Enabled (including: the first {HangPageRequests} registration page requests get no answer)");
 Console.WriteLine("Ctrl+C to stop.");
