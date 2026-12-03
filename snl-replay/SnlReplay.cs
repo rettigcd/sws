@@ -5,7 +5,11 @@
 // when the real servers are not available. Spec: docs/capture-specific-spa-replay-spec.md. The .saz is NOT needed at run time:
 // extract_saz_replay.py (in this folder) turned it into replay-data/ (index.json + bodies/). Then update_replay_from_fetched.py replaced the
 // pages and their scripts / styles / fonts with what the real servers served on 2026-12-03 (go.vow.app build 6ffdaf02 of 2026-12-01, the one that
-// sends the access key; fetched by hand into saz/vow/snl_dec_03/fetched/). The API answers are still the October capture's.
+// sends the access key; fetched by hand into saz/vow/snl_dec_03/fetched/). And update_replay_answers_from_log.py replaced the API answers with the
+// real ones of 2026-12-03 (the Live Show), from the request log of a SnlStandby.user.js run that registered that day (name, email, pass codes and
+// registration references scrubbed). What that log does not have is still from October: the "event is full" 422 (moved onto the 2026-12-03 show),
+// and the images. The open show list is made from that day's coming-soon one (status "open" plus register_url).
+// So below, "captured" means the 2026-12-03 data where it says nothing else, even where the text still names an October capture as the source.
 //
 // Log:  everything printed is also written to replay_<date>_<time>.log in the current folder (git-ignored; with dotnet run that is the snl-replay/ folder), with timestamps, the bodies of
 //       PUT/POST requests, and the Host/Referer of unmatched requests, for later analysis. Search it for "UNMATCHED" and "SYNTHESIZED".
@@ -157,15 +161,15 @@ string logPath = Path.Combine(Directory.GetCurrentDirectory(), $"replay_{DateTim
 Console.LogPath = logPath;
 Console.TimeStamp = true;
 
-// The two shows as captured on 2026-10-08. Every start, and every call of /__replay/open-in/N, gives each show a NEW random event id (guid) and
+// The two shows as on 2026-12-03 (the week of 2026-12-05). Every start, and every call of /__replay/open-in/N, gives each show a NEW random event id (guid) and
 // journey id (1000 to 4000), so a script can not rely on ids that are fixed between runs. They are swapped in below, in the request paths and in the text bodies, in exactly
 // these forms: the event guid, journeys/ID (also JSON-escaped journeys\/ID), "journey_id":ID and "journey":{"id":ID. Other numbers that happen
 // to equal a journey id (step and action ids etc.) are not touched.
 var shows = new[] {
-	// start times as in the captured show list ("2026-10-10T20:00:00Z" and "2026-10-10T23:30:00Z"); the Live Show's end is as captured in its journey,
-	// the Dress Rehearsal's (never captured) is the same length after its start
-	new Show("Dress Rehearsal", "a4ca1ec9-c1bc-491e-9aee-9d39b00c17eb", 1404, new DateTime(2026, 10, 10, 20, 0, 0), new DateTime(2026, 10, 10, 20, 29, 0)),
-	new Show("Live Show", "43f0d714-9761-430e-8685-dca1bd0b8490", 1406, new DateTime(2026, 10, 10, 23, 30, 0), new DateTime(2026, 10, 10, 23, 59, 0)),
+	// start times as in the show list ("2026-12-05T20:00:00Z" and "2026-12-05T23:30:00Z"); the Live Show's end is as in its journey,
+	// the Dress Rehearsal's (its journey was never seen) is the same length after its start
+	new Show("Dress Rehearsal", "9becd4d4-c41e-45f9-8b6e-ff188ea52628", 1594, new DateTime(2026, 12, 5, 20, 0, 0), new DateTime(2026, 12, 5, 20, 29, 0)),
+	new Show("Live Show", "c577647a-e721-427c-b76d-e35ce8be1ab6", 1596, new DateTime(2026, 12, 5, 23, 30, 0), new DateTime(2026, 12, 5, 23, 59, 0)),
 };
 string ReplaceIds(string text, Show from, string toEventId, int toJourneyId) =>
 	text.Replace(from.EventId, toEventId)
@@ -177,9 +181,13 @@ string Renumber(string text) {
 	foreach (var show in shows) text = ReplaceIds(text, show, show.NewEventId, show.NewJourneyId);
 	return text;
 }
-// Journey step / action ids as captured on 2026-10-08 (the Live Show's journey; the Dress Rehearsal gets a copy of it).
-int[] CapturedStepIds = { 6280, 6281, 6282, 6283 }, CapturedActionIds = { 4875, 4876, 4877 };
-const int RsvpYesAction = 4876;   // captured id of the rsvp_yes action (the one that leads to the Confirmation step)
+// Journey step / action ids as on 2026-12-03 (the Live Show's journey; the Dress Rehearsal gets a copy of it): Landing Page, RSVP, RSVP Yes
+// Confirmation, Closed; actions to, rsvp_yes, condition (the same shape as October's 6280-6283 / 4875-4877).
+int[] CapturedStepIds = { 7011, 7012, 7013, 7014 }, CapturedActionIds = { 5416, 5417, 5418 };
+const int RsvpYesAction = 5417;   // captured id of the rsvp_yes action (the one that leads to the Confirmation step)
+// The answers' placeholder for the real access key (in the journey's step links, ?key=...&attendee=); filled with each show's key.
+const string KeyPlaceholder = "__REPLAY_KEY__";
+const string TemplateAttendeeId = "470745", TemplateReference = "TESTREFAAAA";   // the primary attendee's id and (scrubbed) reference in the templates
 
 // The id this show uses for a captured step / action id; made up the first time it is asked for.
 int Issue(Show show, int capturedId) {
@@ -243,7 +251,7 @@ Snapshot BuildSnapshot() {
 			if (IsText(c)) {
 				string text = Encoding.UTF8.GetString(c.Body);
 				var ofShow = shows.FirstOrDefault(sh => c.Path.Contains(sh.EventId));   // the show's own page / journey / RSVP answers (not the JS files)
-				if (ofShow != null) text = IssueJourneyIds(ofShow, text);
+				if (ofShow != null) text = IssueJourneyIds(ofShow, text).Replace(KeyPlaceholder, ofShow.NewKey);
 				copy.Body = Encoding.UTF8.GetBytes(Renumber(text));
 			}
 			return copy;
@@ -354,7 +362,7 @@ string RegisteredJourney(Registration reg) {
 	var primary = reg.Attendees[0];
 	var show = shows.First(sh => sh.NewEventId == reg.EventId);
 	string text = IssueJourneyIds(show, ShowSpecific(ReplaceIds(TemplateText("registered-journey"), capturedShow, reg.EventId, reg.JourneyId), capturedShow, show))
-		.Replace("attendee=398341", $"attendee={primary["id"]}");
+		.Replace($"attendee={TemplateAttendeeId}", $"attendee={primary["id"]}").Replace(KeyPlaceholder, show.NewKey);
 	var journey = (JsonObject)JsonNode.Parse(text)!;
 	journey["me"] = JsonNode.Parse(primary.ToJsonString());
 	journey["attendees"] = new JsonArray(reg.Attendees.Select(a => JsonNode.Parse(a.ToJsonString())).ToArray());
@@ -369,7 +377,7 @@ string RegisteredJourney(Registration reg) {
 	foreach (var step in inner["steps"]!.AsArray()) {
 		if (step!["content"]?["html"] == null) continue;
 		step["content"]!["html"] = step["content"]!["html"]!.GetValue<string>()
-			.Replace(">YQSIESJLKTI<", $">{Enc(primary["registration_reference"]!.GetValue<string>())}<")
+			.Replace($">{TemplateReference}<", $">{Enc(primary["registration_reference"]!.GetValue<string>())}<")
 			.Replace("bold;\">Test<", $"bold;\">{Enc(primary["first_name"]!.GetValue<string>())}<")
 			.Replace("bold;\">User<", $"bold;\">{Enc(primary["last_name"]!.GetValue<string>())}<");
 	}
