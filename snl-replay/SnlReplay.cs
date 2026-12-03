@@ -9,7 +9,7 @@
 //
 // Log:  everything printed is also written to replay_<date>_<time>.log in the current folder (git-ignored; with dotnet run that is the snl-replay/ folder), with timestamps, the bodies of
 //       PUT/POST requests, and the Host/Referer of unmatched requests, for later analysis. Search it for "UNMATCHED" and "SYNTHESIZED".
-// Run:  dotnet run snl-replay/SnlReplay.cs -- [--port N] [--open] [--rsvp ok|full] [--email] [--no-load] [--failures] [--require-key] [--help]
+// Run:  dotnet run snl-replay/SnlReplay.cs -- [--port N] [--open] [--rsvp ok|full] [--email] [--no-load] [--failures] [--help]
 //
 // The captured traffic used four hosts. They are all served from this ONE origin, with no path prefixes, because their paths do not collide:
 //   snlstandby.nbcuni.com  /                                   the page with the iframe          -> http://localhost:PORT/
@@ -68,9 +68,9 @@
 // ACCESS KEY (new on the real site 2026-12-03): register_url ends with ?key=XXXXXXXX, one key per show, and the registration page sends it on every
 // call: ?key= on load-for-visitor (also the reload with ?attendee=N&key=), "key" in the RSVP and log-interaction bodies, and the journey answer carries
 // it as journey.access_key. Here each show gets a new random 8-character key at every start and /__replay/open-in/N (printed with the ids), in its
-// register_url and access_key. The key is checked on the registration page, load-for-visitor, the RSVP and log-interaction. A missing or wrong key
-// is only LOGGED by default; --require-key refuses it instead with a 403 (made up: what the real server answers is not known). The replayed
-// registration page is the 2026-12-03 one and sends the key itself, so --require-key catches the calls a SCRIPT makes without it.
+// register_url and access_key. The key is checked on the registration page, load-for-visitor, the RSVP and log-interaction: a call with a missing
+// or wrong key is refused with a 403 {"message":"Invalid access key."} (made up: what the real server answers is not known). The replayed
+// registration page is the 2026-12-03 one and sends the key itself, so this catches the calls a SCRIPT makes without it.
 //
 // Not replayed (404 or failing silently): the Pusher WebSocket, fonts.googleapis.com, FullStory, Google Analytics -- those were not
 // extracted. The page keeps working without them.
@@ -105,8 +105,6 @@ string[] helpLines = {
 	"  --no-load        Turn the under-load delays off. By default those slow calls each wait a flat 5 s before they are answered.",
 	"  --open           Open the site in the default browser when the server starts.",
 	"  --port N         Listen on port N. Without it: the first free one of 50219, 45244, 45840, else a random free port.",
-	"  --require-key    Refuse (403) a registration call whose access key is missing or wrong, as the real site probably does. Without it",
-	"                   the problem is only logged. The replayed page sends the key, so this catches scripts that do not.",
 	"  --rsvp ok|full   How the RSVP is answered. ok (the default): success, with a booking number that grows with the time since the show",
 	"                   opened (sold out after 300). full: every RSVP gets the captured \"event is full\" answer (422).",
 	"",
@@ -118,7 +116,6 @@ bool open = false;
 bool sendEmail = false;   // --email
 bool underLoad = true;   // default; --no-load turns it off
 bool failures = false;   // --failures
-bool requireKey = false;   // --require-key
 for (int i = 0; i < args.Length; i++) {
 	if (args[i] == "--help") { foreach (var line in helpLines) Console.WriteLine(line); return; }
 	else if (args[i] == "--port" && i + 1 < args.Length) port = int.Parse(args[++i]);
@@ -126,9 +123,8 @@ for (int i = 0; i < args.Length; i++) {
 	else if (args[i] == "--email") sendEmail = true;
 	else if (args[i] == "--no-load") underLoad = false;
 	else if (args[i] == "--failures") failures = true;
-	else if (args[i] == "--require-key") requireKey = true;
 	else if (args[i] == "--rsvp" && i + 1 < args.Length && args[i + 1] is "ok" or "full") rsvpOk = args[++i] == "ok";
-	else { Console.WriteLine("Usage: SnlReplay [--port N] [--open] [--rsvp ok|full] [--email] [--no-load] [--failures] [--require-key]   (rsvp defaults to ok; no email is sent unless --email; the slow calls are on unless --no-load)");
+	else { Console.WriteLine("Usage: SnlReplay [--port N] [--open] [--rsvp ok|full] [--email] [--no-load] [--failures]   (rsvp defaults to ok; no email is sent unless --email; the slow calls are on unless --no-load)");
 		Console.WriteLine("Run with --help for a description of each option."); return; }
 }
 if (port == null) {   // no --port: try the preferred ports in order, then any free port (0 = picked by the system)
@@ -694,17 +690,13 @@ static (string Others, string? Key) SplitKey(string query) {
 // "key" in a JSON body, or null if it is missing or not a string.
 static string? KeyIn(JsonElement body) => body.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() : null;
 
-// Checks the key a call carried against its show's. True = go on answering. A missing or wrong key is logged; with --require-key it is answered
-// with a 403 here (made up: the real server's answer is not known) and false is returned. An unknown event id is left to the answers below.
+// Checks the key a call carried against its show's. True = go on answering. A missing or wrong key is logged and answered with a 403 here (made up:
+// the real server's answer is not known), and false is returned. An unknown event id is left to the answers below.
 async Task<bool> KeyOk(HttpContext http, string eventId, string? key, string what) {
 	var show = shows.FirstOrDefault(sh => sh.NewEventId == eventId);
 	if (show == null || key == show.NewKey) return true;
 	string problem = key == null ? "NO access key" : $"WRONG access key \"{key}\" (this show's is {show.NewKey})";
-	if (!requireKey) {
-		Console.WriteLineEx($"   [Yellow]{what}: {problem}; answered anyway (the real page sends it since 2026-12-03; --require-key refuses it)[Restore]");
-		return true;
-	}
-	Console.WriteLineEx($"[Red]{what} -> 403 ({problem}, --require-key)[Restore]");
+	Console.WriteLineEx($"[Red]{what} -> 403 ({problem})[Restore]");
 	http.Response.StatusCode = 403;
 	http.Response.ContentType = "application/json";
 	await http.Response.WriteAsync(new JsonObject { ["message"] = "Invalid access key." }.ToJsonString());
