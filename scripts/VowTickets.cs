@@ -5,7 +5,7 @@
 // Everything here is based on the captures saz/snl_sep_24/snl_sep_24_part_1.saz and snl_sep_24_part_2.saz,
 // documented in docs/VOW_SNL_FLOW.md (read it first; section numbers below refer to it).
 //
-// Run:      dotnet run scripts/VowTickets.cs -- --config=FILE [--mode=min|partial|full] [--no-submit] [--list] [--no-wait]
+// Run:      dotnet run scripts/VowTickets.cs -- --config=FILE [--mode=min|partial|full|fast] [--no-submit] [--list] [--no-wait]
 //                                               [--title=TEXT] [--group-size=N] [--proxy=PORT] [--no-proxy] [--help]
 // --config: REQUIRED. The JSON file with the attendee and show (see UserConfig; example: credentials/dean.json). The .json suffix is
 //           optional, and a bare name is also looked for in the credentials/ folder (git-ignored: these files hold personal data).
@@ -42,7 +42,13 @@
 //               not await them either), the RSVP, then the journey reloaded for the new attendee and log-interaction for the result with the
 //               attendee id and the "YES" action (not waited for; the log is completed at the end). That last report appears to be what
 //               makes the server send the confirmation email (2026-10-08: without it, no email; sent by hand later, the email came).
-//           Whether min and partial modes are enough is untested against an event that has room (see below).
+//           fast = partial mode with the journey load taken off the RSVP's path. The run starts FastStartBeforeOpenMs before the open (09:59:45
+//               for SNL) instead of 1 s, and sends the auth check (for the Laravel cookies) and the Pusher connection (for X-Socket-ID, kept alive
+//               by answering Pusher's pings) while it polls. Once the event is open the journey load starts but is NOT waited for: the RSVP goes
+//               out at once, with plus_ones checked against the assumed limit of 1 (like min) unless the journey already answered. Steps 12 and
+//               13 (the confirmation email) wait for the journey after the RSVP. Risk: untested whether the server accepts an RSVP before the
+//               visitor's journey load has been answered.
+//           Whether min, partial and fast modes are enough is untested against an event that has room (see below).
 //           Full mode sends every call after the event opens, in the browser's order. The auth check and the Pusher connection do not
 //           depend on the event, so they COULD be sent during the polling to save time at the opening; see steps 6 and 8.
 // Events:   the list is read from the vow.app "by-url" name NBC uses (Vow.SnlSlug, "nbc"). This script is for SNL only, so it is not a config setting.
@@ -55,6 +61,7 @@
 //
 // The success path was first captured on 2026-10-08 (saz/vow/snl_oct_10/snl_10_08.saz, a browser registration that got the email).
 // Step 11 treats any 2xx as success and reads the booking reference, the attendee id and the places in line from the body; steps 12 and 13 follow that capture.
+
 
 // ==== TODO ====
 // Find out whether step 12 (load-for-visitor?attendee=) is needed for the confirmation email, or only step 13 (log-interaction with the attendee id).
@@ -77,6 +84,12 @@ const string ForSNL = "forSNL";
 // The run starts this long BEFORE the show opens (Thursday 09:59:59 for a 10:00 open): the first request, and its connection setup, happen
 // before the opening and the polling catches it. Used for the weekly run time and for --open-in.
 const int StartBeforeOpenMs = 1000;
+// --mode=fast starts earlier, so the auth check (cookies) and the Pusher connection are done before the open. Pusher closes an idle socket after
+// 120 s unless its pings are answered; fast mode answers them (KeepPusherAliveAsync), so a late opening does not lose the socket.
+const int FastStartBeforeOpenMs = 15000;
+// --mode=fast: once the event is open, the RSVP waits at most this long for those early calls (only matters when the run started late, e.g.
+// --no-wait after the open). After that it is sent without them: no cookies yet, or no X-Socket-ID.
+const int FastEarlyMaxWaitMs = 2000;
 
 // ---- Retries after server errors (5xx) and network errors. Everything below is one at a time: nothing is ever sent twice at once. ----
 // Read-only calls (the first events list, the journey): retry every RetryDelayMs for up to RetryBudgetSeconds counted from the first try,
@@ -96,6 +109,8 @@ const int PollTimeoutMs = 5000;		// the events list: each poll (they overlap, so
 const int JourneyTimeoutMs = 10000;	// load-for-visitor: slow at the go-live (6.7 s seen 2026-10-01), so it is not cut off early.
 const int JourneyBudgetSeconds = 30;	// retries of the journey load stop once this much time has passed since the first try (RetryBudgetSeconds is for the events list)
 const int OptionalTimeoutMs = 10000;	// the browser-mimicking calls (registration page, auth check, log-interaction): the RSVP does not depend on them
+// At the end of the run, how long to wait for the calls still in the background (page view, log-interaction reports, steps 12-13) to be answered.
+const int BackgroundWaitSeconds = 60;
 // The RSVP has NO limit of its own on purpose (it keeps HttpClient's 100 s): it is the one call that must not be cut off, because the server may be
 // about to accept it. What happens after a failed RSVP is described in Step11_SubmitRsvp.
 
@@ -105,6 +120,8 @@ const int ShowCheckEverySeconds = 60;
 
 var context = new Context();
 var runConfig = new RunConfig();
+// How long before the open the run starts, for the mode in use.
+int StartLeadMs() => runConfig.Mode == 4 ? FastStartBeforeOpenMs : StartBeforeOpenMs;
 Func<VowEvent, bool> available = e => e.IsOpen && e.SlotsAvailable > 0 && !e.HasPassed;
 Func<VowEvent, bool> selector = available;
 DateTime runTime = DateTime.Now;
@@ -115,7 +132,7 @@ bool countdownShowing = false;	// the countdown line (rewritten in place, no new
 bool firstShowCheck = true;	// the first show check always prints its step line; later ones only when something is wrong
 DateTime scriptStart = DateTime.Now;
 
-const string Usage = "Usage: dotnet run scripts/VowTickets.cs -- --config=FILE [--mode=min|partial|full] [--no-submit] [--list] [--no-wait] [--title=TEXT] [--group-size=N] [--replay=PORT|URL] [--open-in=SECONDS] [--proxy=PORT] [--no-proxy] [--help]   (--help describes each option)";
+const string Usage = "Usage: dotnet run scripts/VowTickets.cs -- --config=FILE [--mode=min|partial|full|fast] [--no-submit] [--list] [--no-wait] [--title=TEXT] [--group-size=N] [--replay=PORT|URL] [--open-in=SECONDS] [--proxy=PORT] [--no-proxy] [--help]   (--help describes each option)";
 
 // --help: every option, one per line, in alphabetical order within its section (options, then the config overrides)
 string[] helpLines = {
@@ -124,12 +141,13 @@ string[] helpLines = {
 	"  --config=FILE      REQUIRED. JSON file with the attendee and show (the .json suffix is optional; a bare name is also looked for in credentials/).",
 	"  --help             Show this list and exit.",
 	"  --list             Print every event (uuid, start, status, seats, name) and stop. Skips the wait for the run time.",
-	"  --mode=MODE        min|partial|full What is sent once the event is open: min = just the RSVP; partial = journey, RSVP, then the report that triggers the email; full (the default) = copy the browser.",
+	"  --mode=MODE        min|partial|full|fast What is sent once the event is open: min = just the RSVP; partial = journey, RSVP, then the report that triggers the email; full (the default) = copy the browser; fast = partial, but cookies and Pusher before the open (starts 15 s early) and the RSVP does not wait for the journey.",
 	"  --no-proxy         Connect directly: ignore the system-wide proxy setting. Cannot be combined with --proxy.",
 	"  --no-submit        Dry run: do NOT send the RSVP. Without it the RSVP is sent and takes a real spot.",
 	"  --no-wait          Do not wait for the run time (Thursday 09:59:59 for SNL configs); start right away.",
 	"  --open-in=SECONDS  Only with --replay: make the replay server's show open SECONDS from now (0 to 86400). The run waits for it.",
 	"  --proxy=PORT       Send every request through the HTTP proxy at http://127.0.0.1:PORT (e.g. Fiddler on 8888), even requests to localhost.",
+
 	"  --replay=PORT|URL  Test against the local replay server instead of vow.app (PORT means http://localhost:PORT). Nothing is sent to the real site.",
 	"  --submit           Send the RSVP. This is the default; it is still accepted so older commands keep working.",
 	"",
@@ -164,6 +182,7 @@ double? openShowIn = null;
 int? proxyPort = null;
 bool noProxy = false;
 int? groupSizeOverride = null;
+
 Func<VowEvent, bool>? selectorOverride = null;
 string? selectorOverrideText = null;	// what selectorOverride looks for, in words, for the early show check
 // Options that take a value are written --name=VALUE (GNU style); flags are written alone. "--name VALUE" is not accepted.
@@ -192,10 +211,11 @@ for (int i = 0; i < args.Length; i++) {
 				"min" => 1,
 				"partial" => 2,
 				"full" => 3,
+				"fast" => 4,
 				_ => 0,
 			};
 			if (mode == 0) {
-				Console.Error.WriteLine("--mode must be min, partial or full.");
+				Console.Error.WriteLine("--mode must be min, partial, full or fast.");
 				Console.Error.WriteLine(Usage);
 				return 2;
 			}
@@ -228,12 +248,14 @@ for (int i = 0; i < args.Length; i++) {
 		// user form info
 		case "--group-size" when value != null: groupSizeOverride = int.Parse(value!); break;
 
+
 		default:
 			Console.Error.WriteLine($"Unknown argument, or an option that needs =VALUE (written --name=VALUE), or a flag given a value: {arg}");
 			Console.Error.WriteLine(Usage);
 			return 2;
 	}
 }
+
 
 if (noProxy && proxyPort != null) {
 	Console.Error.WriteLine("--proxy and --no-proxy cannot be used together.");
@@ -284,7 +306,7 @@ Console.WriteLineEx($"Mode: {runConfig.ModeName} ({runConfig.ModeDescription}){(
 context.InitializeFrom(config);
 selector = e => e.Name.Contains(context.Show, StringComparison.OrdinalIgnoreCase) && !e.HasPassed;
 if (config.RunAt == ForSNL)
-	{ runTime = GetNextThursday10Am(-StartBeforeOpenMs); showOpenTime = runTime.AddMilliseconds(StartBeforeOpenMs); }	// 09:59:59: the first request (and its connection setup) happens before the opening; the polling catches it
+	{ runTime = GetNextThursday10Am(-StartLeadMs()); showOpenTime = runTime.AddMilliseconds(StartLeadMs()); }	// 09:59:59 (09:59:45 in fast mode): the first request (and its connection setup) happens before the opening; the polling catches it
 if (groupSizeOverride != null) context.GroupSize = groupSizeOverride.Value;
 if (selectorOverride != null) selector = selectorOverride;
 selectorText = selectorOverrideText ?? $"the config's Show \"{context.Show}\"";
@@ -342,7 +364,7 @@ try {
 
 	// ---- wait ----
 	// Inside the try so that stopping here still writes the log (in finally).
-	if (runConfig.Wait && !WaitUntilRunTime())
+	if (runConfig.Wait && !runConfig.ListOnly && !WaitUntilRunTime())
 		return 0;
 
 	// 3. Which events exist, and are they open? (required)
@@ -364,6 +386,13 @@ try {
 	// Before it opens, the list omits journey_id (and capacity, register_url, ...), so poll until it appears.
 	if (context.SelectedEvent.Status == "closed" && context.SelectedEvent.JourneyId == 0)
 		throw new InvalidOperationException($"\"{context.SelectedEvent.Name}\" is closed. Nothing to wait for.");
+
+	// fast mode: the auth check (Laravel cookies) and the Pusher connection (X-Socket-ID) go out now, while the polling runs, so they are done
+	// by the open. Neither depends on the event. Neither throws (RunOptionalAsync).
+	Task? early = runConfig.Mode == 4
+		? Task.WhenAll(Step6_CheckAuthUser(context), Step8_ConnectPusher(context, keepAlive: true))
+		: null;
+
 	if (context.SelectedEvent.JourneyId == 0)
 		await Step4_PollUntilOpen(context);
 
@@ -381,11 +410,22 @@ try {
 	// so it adds little or no time before the RSVP. Never throws (a failure means no X-Socket-ID); at most 5 s (its timeout).
 	Task? pusher = runConfig.Mode == 2 ? Step8_ConnectPusher(context) : null;
 
-	// 7. Load the journey: sets the cookies and gives the step/action ids and the guest limit. (partial and full modes; not proven required)
-	if (runConfig.Mode >= 2)
+	// 7. Load the journey: sets the cookies and gives the step/action ids and the guest limit. (partial, full and fast modes; not proven required)
+	if (runConfig.Mode == 2 || runConfig.Mode == 3)
 		await Step7_LoadJourney(context);
 	if (pusher != null)
 		await pusher;
+
+	// 7 in fast mode: started, NOT waited for. Only steps 12 and 13, after the RSVP, need it. A failure is reported and leaves Journey null.
+	Task? journey = null;
+	if (runConfig.Mode == 4) {
+		journey = RunOptionalAsync(7, "load journey", () => Step7_LoadJourney(context));
+		background.Add(journey);
+		// The early calls were sent at least 15 s ago with the usual wait, so they are normally done. If the run started late they get a short wait.
+		if (await Task.WhenAny(early!, Task.Delay(FastEarlyMaxWaitMs)) != early)
+			WriteWarning($"the auth check or the Pusher connection had not finished {FastEarlyMaxWaitMs} ms after the open; the RSVP goes now without waiting for them"
+				+ (context.SocketId == null ? " (no X-Socket-ID)." : "."));
+	}
 
 	// 8-10. Pusher connection and the "visitor clicked through the landing page" calls. (full mode only; not proven required)
 	if (runConfig.Mode == 3) {
@@ -413,7 +453,8 @@ try {
 	// (partial and full modes; it needs the journey's step and action ids) The report appears to be what makes the server send the confirmation
 	// email (2026-10-08; see the step). It comes after the RSVP, so it costs no time getting the seat.
 	if (runConfig.Mode >= 2)
-		background.Add(ReportRsvpResult(context));
+		background.Add(journey == null ? ReportRsvpResult(context) : ReportAfterJourney(journey));
+	async Task ReportAfterJourney(Task journeyLoad) { await journeyLoad; await ReportRsvpResult(context); }	// fast mode: steps 12-13 need the journey's ids
 
 	return 0;
 }
@@ -428,10 +469,12 @@ catch (Exception ex) {
 finally {
 	ctrlCStopsCleanly = false;
 	// Give a still-running page view and the log-interaction reports a few seconds to finish so their responses are in the log.
-	// They never throw (RunOptionalAsync).
+	// They never throw (RunOptionalAsync). Steps 12 and 13 (the confirmation email) run one after the other, each with up to OptionalTimeoutMs, and in
+	// fast mode they first wait for the journey load, which has its own retries (up to JourneyBudgetSeconds). 10 s was too short: on the replay server
+	// steps 12-13 took over 10 s and the run ended before step 13 was answered. Each call has its own time limit, so this is only a backstop.
 	var stillRunning = background.Append(pageView).Where(t => t != null && !t.IsCompleted).Select(t => t!).ToList();
 	if (stillRunning.Count > 0)
-		await Task.WhenAny(Task.WhenAll(stillRunning), Task.Delay(TimeSpan.FromSeconds(10)));
+		await Task.WhenAny(Task.WhenAll(stillRunning), Task.Delay(TimeSpan.FromSeconds(BackgroundWaitSeconds)));
 	context.Pusher?.Dispose();
 
 	LogLn($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} SCRIPT COMPLETE");
@@ -519,7 +562,9 @@ async Task CheckShowNameAsync() {
 		}
 		else if (matches.Count == 0) {
 			color = ConsoleColor.Red;
-			message = $"Show check: NO EVENT MATCHES {selectorText}. The list has: {names}. Fix the config's Show (or --title) before the opening.";
+			// one show per line, with its start (local time): a show that has already started does not match even when the name does
+			string list = string.Concat(events.Select(e => $"\r\n    \"{e.Name}\" ({e.Status}, starts {DateTimeOffset.Parse(e.StartsAt).LocalDateTime:ddd MMM d HH:mm})"));
+			message = $"Show check: NO EVENT MATCHES {selectorText}. Fix the config's Show (or --title) before the opening. The list has:{list}";
 		}
 		else {
 			color = ConsoleColor.Green;
@@ -572,6 +617,7 @@ List<VowEvent> ParseEvents(string json) {
 			e.JourneyId = journeyId;
 	return events;
 }
+
 
 async Task Step4_PollUntilOpen(Context context, int intervalMs = 250, int maxInFlight = 4, int timeLimitMinutes = 15) {
 	// ---- Step 4: wait for the selected event to open. ----
@@ -786,7 +832,8 @@ async Task Step6_CheckAuthUser(Context context) {
 	});
 }
 
-async Task Step8_ConnectPusher(Context context) {
+// keepAlive (fast mode, which connects before the open): keep reading the socket and answer Pusher's pings, so it is not closed as idle.
+async Task Step8_ConnectPusher(Context context, bool keepAlive = false) {
 	// ---- Step 8: open the Pusher WebSocket and read the socket id. ----
 	// POSSIBLE EARLY CALL: the socket id comes from Pusher, not vow.app, and has nothing to do with the event, so this could be sent
 	// before the event opens. Catch: Pusher closes the socket after activity_timeout (120 s) without traffic, and this method never
@@ -816,8 +863,31 @@ async Task Step8_ConnectPusher(Context context) {
 			throw new InvalidOperationException($"Unexpected first Pusher message: {Excerpt(message, 200)}");
 		using JsonDocument inner = JsonDocument.Parse(outer.RootElement.GetProperty("data").GetString()!);
 		context.SocketId = inner.RootElement.GetProperty("socket_id").GetString();
-		WriteStepLn(8, "connect pusher", $"connected, socket id {context.SocketId}");
+		WriteStepLn(8, "connect pusher", $"connected, socket id {context.SocketId}{(keepAlive ? " (kept alive)" : "")}");
+		if (keepAlive)
+			_ = KeepPusherAliveAsync(socket);
 	});
+}
+
+// Reads the Pusher socket until it closes and answers each {"event":"pusher:ping"} with pusher:pong, as pusher-js does. Pusher pings a socket that
+// has been quiet for activity_timeout (120 s) and closes it if no pong comes. This is the only reader of the socket, and the only sender after the
+// connection is made, so reads and writes never overlap. Ends quietly when the socket closes or is disposed at the end of the run.
+async Task KeepPusherAliveAsync(ClientWebSocket socket) {
+	var buffer = new byte[4096];
+	byte[] pong = Encoding.UTF8.GetBytes("{\"event\":\"pusher:pong\",\"data\":{}}");
+	try {
+		while (socket.State == WebSocketState.Open) {
+			WebSocketReceiveResult result = await socket.ReceiveAsync(buffer, CancellationToken.None);
+			if (result.MessageType == WebSocketMessageType.Close) return;
+			string message = Encoding.UTF8.GetString(buffer, 0, result.Count);
+			lock (logItems) LogLn($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} PUSHER received: {Excerpt(message, 300)}");
+			if (message.Contains("\"pusher:ping\"", StringComparison.Ordinal)) {
+				await socket.SendAsync(pong, WebSocketMessageType.Text, true, CancellationToken.None);
+				lock (logItems) LogLn($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} PUSHER sent pusher:pong");
+			}
+		}
+	}
+	catch (Exception) { }   // closed or disposed
 }
 
 async Task Step9_LogLandingView(Context context) {
@@ -918,7 +988,7 @@ async Task OpenShowInAsync(double seconds) {
 	if (!response.IsSuccessStatusCode)
 		throw new InvalidOperationException($"The replay server did not accept {path}: {(int)response.StatusCode} {Excerpt(body, 200)}");
 	// the run time becomes this open time, less the usual lead, so the wait for the run time (the "Run In:" countdown) counts down to it
-	runTime = opensAt.AddMilliseconds(-StartBeforeOpenMs);
+	runTime = opensAt.AddMilliseconds(-StartLeadMs());
 	showOpenTime = opensAt;
 	Console.WriteLineEx($"   run time set to {runTime:HH:mm:ss.fff}; the show opens at {opensAt:HH:mm:ss.fff}");
 	LogLn($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} run time set to {runTime:HH:mm:ss.fff}; the show opens at {opensAt:HH:mm:ss.fff}");
@@ -1197,7 +1267,8 @@ public sealed class Context {
 	/// <summary>
 	/// The RSVP form's "plus_ones" is the number of guests BEYOND the registrant. INFERRED: our GroupSize counts everyone,
 	/// so plus_ones = GroupSize - 1, limited by the RSVP step's options.max_plus_ones. Not confirmed by a success capture.
-	/// In min mode the journey is never loaded, so the limit is assumed to be 1 (its value on 2026-09-24 and 2026-10-01).
+	/// In min mode the journey is never loaded, so the limit is assumed to be 1 (its value on 2026-09-24 and 2026-10-01). In fast mode the same is
+	/// assumed if the journey (loaded alongside, not waited for) has not answered yet.
 	/// </summary>
 	public int GetPlusOnesToRequest() {
 		const int AssumedMaxPlusOnes = 1;
@@ -1239,11 +1310,16 @@ public sealed class UserConfig {
 }
 
 public sealed class RunConfig {
-	/// <summary>1 = just the RSVP, 2 = load the journey then the RSVP, 3 = copy the browser. See the header.</summary>
+	/// <summary>1 = just the RSVP, 2 = load the journey then the RSVP, 3 = copy the browser, 4 = partial without waiting for the journey. See the header.</summary>
 	public int Mode { get; set; } = 3;
 	public bool ModeGiven { get; set; }		// --mode was on the command line (otherwise Mode is the default)
-	public string ModeName => Mode switch { 1 => "min", 2 => "partial", _ => "full" };
-	public string ModeDescription => Mode switch { 1 => "just the RSVP", 2 => "load the journey, the RSVP, then report it for the confirmation email", _ => "copy the browser" };
+	public string ModeName => Mode switch { 1 => "min", 2 => "partial", 4 => "fast", _ => "full" };
+	public string ModeDescription => Mode switch {
+		1 => "just the RSVP",
+		2 => "load the journey, the RSVP, then report it for the confirmation email",
+		4 => "cookies and Pusher before the open; the RSVP does not wait for the journey; then report it for the confirmation email",
+		_ => "copy the browser",
+	};
 	public bool Submit { get; set; } = true;	// --no-submit turns it off (dry run)
 	public bool ListOnly { get; set; }
 	public bool Wait { get; set; } = true;
@@ -1275,6 +1351,7 @@ public sealed class VowEvent {
 
 	[JsonPropertyName("register_url")]
 	public string? RegisterUrl { get; set; }
+
 
 	[JsonPropertyName("capacity")]
 	public int Capacity { get; set; }
@@ -1383,6 +1460,7 @@ public sealed class RsvpRequest {
 	public string LastName { get; set; } = "";
 	[JsonPropertyName("email")]
 	public string Email { get; set; } = "";
+
 }
 
 // ---- Step 11 response (only what is used) ----
@@ -1422,6 +1500,7 @@ public sealed class LogInteractionRequest {
 	public object? ActionId { get; set; }
 	[JsonPropertyName("session")]
 	public long Session { get; set; }
+
 }
 
 // ---- Console output with inline colours ----
