@@ -61,7 +61,10 @@
 //
 // The success path was first captured on 2026-10-08 (saz/vow/snl_oct_10/snl_10_08.saz, a browser registration that got the email).
 // Step 11 treats any 2xx as success and reads the booking reference, the attendee id and the places in line from the body; steps 12 and 13 follow that capture.
-
+//
+// Access key (since 2026-12-03): register_url ends with ?key=XXXXXXXX, one key per show. The registration page (go.vow.app PDifMX3y.js, fetched into
+// saz/vow/snl_dec_03/fetched/) sends it on every call: ?key= on load-for-visitor (also the reload with ?attendee=), and "key" in the RSVP and
+// log-interaction bodies. Seen in the userscript's request log of that day. This script does the same; with no key (replay server) nothing is added.
 
 // ==== TODO ====
 // Find out whether step 12 (load-for-visitor?attendee=) is needed for the confirmation email, or only step 13 (log-interaction with the attendee id).
@@ -407,7 +410,7 @@ try {
 	if (context.SelectedEvent.JourneyId == 0)
 		await Step4_PollUntilOpen(context);
 
-	Console.WriteLineEx($"[Green]   Selected Event: \"{context.SelectedEvent.Name}\" on {context.SelectedEvent.StartsAt}, status {context.SelectedEvent.Status}, {context.SelectedEvent.SlotsAvailable} seats [Restore](uuid {context.SelectedEvent.Uuid} journey {context.SelectedEvent.JourneyId})");
+	Console.WriteLineEx($"[Green]   Selected Event: \"{context.SelectedEvent.Name}\" on {context.SelectedEvent.StartsAt}, status {context.SelectedEvent.Status}, {context.SelectedEvent.SlotsAvailable} seats [Restore](uuid {context.SelectedEvent.Uuid} journey {context.SelectedEvent.JourneyId} key {context.SelectedEvent.AccessKey ?? "(none)"})");
 	Console.WriteLineEx($"   mode={runConfig.ModeName} ({runConfig.ModeDescription})");
 
 	// 5-6. What the browser does when the registration page opens. (full mode only; not proven required)
@@ -622,13 +625,32 @@ List<VowEvent> ParseEvents(string json) {
 		.OrderBy(e => DateTimeOffset.Parse(e.StartsAt))
 		.ToList();
 	// Seen 2026-10-01 (saz/vow/snl_oct_01): once open, the list has status and register_url but NO journey_id,
-	// so take the journey id from the end of register_url (.../journeys/{journey_id}).
-	foreach (var e in events)
-		if (e.JourneyId == 0 && e.RegisterUrl != null && int.TryParse(e.RegisterUrl.TrimEnd('/').Split('/')[^1], out int journeyId))
+	// so take the journey id from the end of register_url's PATH (.../journeys/{journey_id}).
+	// Since 2026-12-03 register_url also has an access key: .../journeys/1594?key=Fsmv9M5q. The id is read from the path only (the query
+	// string broke the old parse, and every run that day polled until the show closed), and the key is kept: every registration call sends it.
+	foreach (var e in events) {
+		if (e.RegisterUrl == null || !Uri.TryCreate(e.RegisterUrl, UriKind.Absolute, out Uri? url)) continue;
+		if (e.JourneyId == 0 && int.TryParse(url.AbsolutePath.TrimEnd('/').Split('/')[^1], out int journeyId))
 			e.JourneyId = journeyId;
+		e.AccessKey = AccessKeyOf(url);
+	}
 	return events;
 }
 
+// The access key in a register_url (?key=Fsmv9M5q), or null if it has none. As the registration page does (PDifMX3y.js, 2026-12-03), anything after
+// a "?" inside the value is not part of the key (the page accepts key=X?attendee=N).
+string? AccessKeyOf(Uri url) {
+	foreach (string part in url.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)) {
+		int eq = part.IndexOf('=');
+		if (eq < 0 || Uri.UnescapeDataString(part[..eq]) != "key") continue;
+		string key = Uri.UnescapeDataString(part[(eq + 1)..]).Split('?')[0];
+		return key == "" ? null : key;
+	}
+	return null;
+}
+
+// The key as an extra query parameter ("&key=..." or "?key=..."), or "" when the event has no key (the replay server, or before 2026-12-03).
+string KeyParam(VowEvent e, char separator) => e.AccessKey == null ? "" : $"{separator}key={Uri.EscapeDataString(e.AccessKey)}";
 
 async Task Step4_PollUntilOpen(Context context, int intervalMs = 250, int maxInFlight = 4, int timeLimitMinutes = 15) {
 	// ---- Step 4: wait for the selected event to open. ----
@@ -719,7 +741,7 @@ async Task Step7_LoadJourney(Context context) {
 	// Step ids change every week (they belong to the journey), so they are read here and never hard-coded.
 	VowEvent selected = context.SelectedEvent!;
 	string json = await SendWithRetryAsync(7, "load journey",
-		() => ApiRequest(HttpMethod.Get, $"{Vow.ApiBase}/api/v2/events/{selected.Uuid}/journeys/{selected.JourneyId}/load-for-visitor", Vow.GoOrigin),
+		() => ApiRequest(HttpMethod.Get, $"{Vow.ApiBase}/api/v2/events/{selected.Uuid}/journeys/{selected.JourneyId}/load-for-visitor{KeyParam(selected, '?')}", Vow.GoOrigin),
 		TimeSpan.FromMilliseconds(JourneyTimeoutMs), JourneyBudgetSeconds);
 	context.Journey = JsonSerializer.Deserialize<JourneyResponse>(json, JsonOptions)
 		?? throw new InvalidOperationException("Journey response was empty.");
@@ -819,7 +841,7 @@ async Task Step5_OpenRegistrationPage(Context context) {
 	// GET https://go.vow.app/event/{uuid}/journeys/{journey_id}  -> the Nuxt single-page-app shell. Only load balancer cookies are set.
 	VowEvent selected = context.SelectedEvent!;
 	await RunOptionalAsync(5, "open registration page", async () => {
-		var request = new HttpRequestMessage(HttpMethod.Get, $"{Vow.GoOrigin}/event/{selected.Uuid}/journeys/{selected.JourneyId}") {
+		var request = new HttpRequestMessage(HttpMethod.Get, $"{Vow.GoOrigin}/event/{selected.Uuid}/journeys/{selected.JourneyId}{KeyParam(selected, '?')}") {
 			Version = HttpVersion.Version20, VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
 		};
 		AddBrowserHeaders(request);
@@ -945,7 +967,7 @@ async Task Step12_LoadJourneyForAttendee(Context context) {
 	VowEvent selected = context.SelectedEvent!;
 	await RunOptionalAsync(12, "load journey for attendee", async () => {
 		Require(await SendAsync(12, "load journey for attendee", ApiRequest(HttpMethod.Get,
-			$"{Vow.ApiBase}/api/v2/events/{selected.Uuid}/journeys/{selected.JourneyId}/load-for-visitor?attendee={context.AttendeeId}", Vow.GoOrigin),
+			$"{Vow.ApiBase}/api/v2/events/{selected.Uuid}/journeys/{selected.JourneyId}/load-for-visitor?attendee={context.AttendeeId}{KeyParam(selected, '&')}", Vow.GoOrigin),
 			TimeSpan.FromMilliseconds(OptionalTimeoutMs)));
 	});
 }
@@ -1178,11 +1200,12 @@ async Task RunOptionalAsync(int stepNumber, string label, Func<Task> action) {
 }
 
 async Task LogInteractionAsync(int stepNumber, string label, int stepId, object? actionId, int? attendeeId = null) {
-	// POST /api/v2/events/{uuid}/journeys/{journey_id}/log-interaction  {["attendee_id":N,]"step_id":N,"action_id":"N"|N|null,"session":<ms epoch>}
+	// POST /api/v2/events/{uuid}/journeys/{journey_id}/log-interaction  {["attendee_id":N,]"step_id":N,"action_id":"N"|N|null,"session":<ms epoch>[,"key":"..."]}
+	// "key" (since 2026-12-03) is the access key from register_url; left out when the event has none.
 	// The response is not JSON (HTML content type) and is ignored. `session` is a client-generated millisecond epoch, constant for the visit.
 	// The page sends the Continue action id as a string and the rsvp_yes action id as a number; callers pass whichever the page sends.
 	VowEvent selected = context.SelectedEvent!;
-	string body = JsonSerializer.Serialize(new LogInteractionRequest { AttendeeId = attendeeId, StepId = stepId, ActionId = actionId, Session = context.SessionMs }, new JsonSerializerOptions());
+	string body = JsonSerializer.Serialize(new LogInteractionRequest { AttendeeId = attendeeId, StepId = stepId, ActionId = actionId, Session = context.SessionMs, Key = selected.AccessKey }, new JsonSerializerOptions());
 	await RunOptionalAsync(stepNumber, label, async () => {
 		Require(await SendAsync(stepNumber, label, ApiRequest(HttpMethod.Post,
 			$"{Vow.ApiBase}/api/v2/events/{selected.Uuid}/journeys/{selected.JourneyId}/log-interaction", Vow.GoOrigin,
@@ -1312,6 +1335,7 @@ public sealed class Context {
 			FirstName = FirstName,
 			LastName = LastName,
 			Email = Email,
+			Key = selected.AccessKey,
 		};
 		// Null "me" and "group_id" are sent explicitly, as the browser does, so no ignore-null option here.
 		return JsonSerializer.Serialize(body, new JsonSerializerOptions());
@@ -1375,6 +1399,8 @@ public sealed class VowEvent {
 	[JsonPropertyName("register_url")]
 	public string? RegisterUrl { get; set; }
 
+	/// <summary>The access key from register_url's ?key= (since 2026-12-03), sent on every registration call; null if there is none. Set by ParseEvents.</summary>
+	[JsonIgnore] public string? AccessKey { get; set; }
 
 	[JsonPropertyName("capacity")]
 	public int Capacity { get; set; }
@@ -1483,7 +1509,10 @@ public sealed class RsvpRequest {
 	public string LastName { get; set; } = "";
 	[JsonPropertyName("email")]
 	public string Email { get; set; } = "";
-
+	/// <summary>The access key from register_url, last in the body as the page sends it (2026-12-03). Left out when the event has none.</summary>
+	[JsonPropertyName("key")]
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public string? Key { get; set; }
 }
 
 // ---- Step 11 response (only what is used) ----
@@ -1523,7 +1552,10 @@ public sealed class LogInteractionRequest {
 	public object? ActionId { get; set; }
 	[JsonPropertyName("session")]
 	public long Session { get; set; }
-
+	/// <summary>The access key from register_url (since 2026-12-03). Left out when the event has none.</summary>
+	[JsonPropertyName("key")]
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+	public string? Key { get; set; }
 }
 
 // ---- Console output with inline colours ----
