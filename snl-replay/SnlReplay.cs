@@ -82,15 +82,16 @@
 // 404) are kept: GET /__replay/checks answers them as JSON ({"notes":[...]}; ?clear=1 forgets them after answering). browser-check.mjs (this
 // folder) drives the replayed page in Chrome and fails on any note, so it shows when the table no longer matches the page.
 //
-// THIRD PARTIES ARE NOT REPLAYED, AND THE PAGES STILL REACH THE REAL ONES. Only the four vow.app / NBC hosts are served here (their absolute URLs
-// are rewritten to this server). The replayed pages' code also connects to other services by their real addresses, which are not rewritten,
-// so in a normal browser these requests go out to the internet (checked 2026-12-03, both the show list page and the registration page):
-//   wss://ws-us2.pusher.com/app/<vow.app's key> (and sockjs-us2.pusher.com, Pusher's fallback): a real Pusher connection; no channel is joined.
-//   (FullStory, the session recording of vow.app's account: NOT reached any more. The vow.app code's loader for https://edge.fullstory.com/s/fs.js
-//    is pointed at an empty /__replay/fs.js on this server when the scripts are served; see FullStoryScript. The start-up lines say whether it was found.)
-//   https://fonts.googleapis.com: fonts.
-// None of their files are in replay-data/. The pages work without them. A test by hand with Pusher and the fonts going out is harmless. browser-check.mjs and userscript-check.mjs block everything that is not
-// localhost, so the automated checks never reach them.
+// THIRD PARTIES ARE NOT REPLAYED. Only the four vow.app / NBC hosts are served here (their absolute URLs are rewritten to this server). The
+// replayed pages' code also uses other services (checked 2026-12-03, both the show list page and the registration page):
+//   Pusher (wss://ws-us2.pusher.com/app/<vow.app's key>, sockjs-us2.pusher.com): BLOCKED. "pusher.com" in the scripts is changed to
+//     "pusher.invalid" when they are served, so the connection fails at once; see PusherDomain.
+//   FullStory (https://edge.fullstory.com/s/fs.js, the session recording of vow.app's account): BLOCKED. Its loader is pointed at an empty
+//     /__replay/fs.js on this server when the scripts are served; see FullStoryScript.
+//   https://fonts.googleapis.com: fonts. Still reached for real in a normal browser (harmless).
+// The start-up lines say whether the Pusher and FullStory changes were made (yellow if vow.app changed its code and they were not found).
+// None of their files are in replay-data/. The pages work without them. browser-check.mjs and userscript-check.mjs block everything that is not
+// localhost, so the automated checks never reach any of them.
 
 using System.Diagnostics;
 using System.Net;
@@ -227,6 +228,11 @@ string origin = $"http://localhost:{port}";
 // to FullStory: the address is rewritten, and "https://" becomes "//" (the page's own http). Done when serving; replay-data/ keeps the original.
 const string FullStoryScript = "\"edge.fullstory.com/s/fs.js\"", FullStoryScheme = "\"https://\"+_fs_script";
 int fullStoryRewrites = 0;
+// Pusher (live updates): the Pusher library built into the vow.app scripts connects to ws-<cluster>.pusher.com (sockjs-..., stats... as
+// fallbacks). Every "pusher.com" in them becomes "pusher.invalid", a name that never resolves (RFC 2606), so each connection fails at once
+// and nothing reaches Pusher. The pages work without it (the automated checks block it too). Done when serving; replay-data/ keeps the original.
+const string PusherDomain = "pusher.com", PusherBlocked = "pusher.invalid";
+int pusherRewrites = 0;
 foreach (var c in captured) {
 	c.Body = File.ReadAllBytes(Path.Combine(dataDir, c.File));
 	if (!IsText(c)) continue;
@@ -236,6 +242,7 @@ foreach (var c in captured) {
 		text = text.Replace(FullStoryScript, $"\"localhost:{port}/__replay/fs.js\"").Replace(FullStoryScheme, "\"//\"+_fs_script");
 		fullStoryRewrites++;
 	}
+	if (text.Contains(PusherDomain)) { text = text.Replace(PusherDomain, PusherBlocked); pusherRewrites++; }
 	c.Body = Encoding.UTF8.GetBytes(text);
 }
 
@@ -743,6 +750,8 @@ Console.WriteLineEx($"Replay server running at [Cyan]{startUrl}[Restore]");
 LogShowIds();
 if (fullStoryRewrites > 0) Console.WriteLineEx($"   FullStory: {fullStoryRewrites} script(s) load the empty /__replay/fs.js instead of edge.fullstory.com.");
 else Console.WriteLineEx("   [Yellow]FullStory: its loader was not found in the scripts (did vow.app change it?), so the pages may still load the real one from edge.fullstory.com.[Restore]");
+if (pusherRewrites > 0) Console.WriteLineEx($"   Pusher: blocked in {pusherRewrites} script(s) (pusher.com -> pusher.invalid).");
+else Console.WriteLineEx("   [Yellow]Pusher: no pusher.com found in the scripts (did vow.app change it?), so the pages may still connect to the real Pusher.[Restore]");
 Console.WriteLineEx($"   The show list opens at [DarkYellow]{OpenAt().ToLocalTime():ddd MMM d HH:mm:ss}[Restore]. Sets a sooner time with /__replay/open-in/N.");
 if (failures) Console.WriteLineEx($"   Failures Enabled (including: the first {HangPageRequests} registration page requests get no answer)");
 Console.WriteLine("Ctrl+C to stop.");
