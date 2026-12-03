@@ -7,7 +7,7 @@
 //
 // Log:  everything printed is also written to replay_<date>_<time>.log in the current folder (git-ignored; with dotnet run that is the snl-replay/ folder), with timestamps, the bodies of
 //       PUT/POST requests, and the Host/Referer of unmatched requests, for later analysis. Search it for "UNMATCHED" and "SYNTHESIZED".
-// Run:  dotnet run snl-replay/SnlReplay.cs -- [--port N] [--open] [--rsvp ok|full] [--email] [--no-load] [--failures] [--help]
+// Run:  dotnet run snl-replay/SnlReplay.cs -- [--port N] [--open] [--rsvp ok|full] [--email] [--no-load] [--failures] [--require-key] [--help]
 //
 // The captured traffic used four hosts. They are all served from this ONE origin, with no path prefixes, because their paths do not collide:
 //   snlstandby.nbcuni.com  /                                   the page with the iframe          -> http://localhost:PORT/
@@ -63,6 +63,13 @@
 // The Gmail app password is NOT in this file (it is tracked by git): put it alone on one line in credentials/replay-smtp.txt (git-ignored,
 // found by walking up from the current folder) or in the environment variable REPLAY_SMTP_KEY. Without it the mail is skipped and logged.
 //
+// ACCESS KEY (new on the real site 2026-12-03): register_url ends with ?key=XXXXXXXX, one key per show, and the registration page sends it on every
+// call: ?key= on load-for-visitor (also the reload with ?attendee=N&key=), "key" in the RSVP and log-interaction bodies, and the journey answer carries
+// it as journey.access_key. Here each show gets a new random 8-character key at every start and /__replay/open-in/N (printed with the ids), in its
+// register_url and access_key. The key is checked on the registration page, load-for-visitor, the RSVP and log-interaction. A missing or wrong key
+// is only LOGGED by default, because the replayed registration page is the October capture, whose code does not send the key (only scripts like
+// VowTickets.cs do). --require-key refuses it instead with a 403 (made up: what the real server answers is not known).
+//
 // Not replayed (404 or failing silently): the Pusher WebSocket, fonts.googleapis.com, FullStory, Google Analytics -- those were not
 // extracted. The page keeps working without them.
 
@@ -96,6 +103,8 @@ string[] helpLines = {
 	"  --no-load        Turn the under-load delays off. By default those slow calls each wait a flat 5 s before they are answered.",
 	"  --open           Open the site in the default browser when the server starts.",
 	"  --port N         Listen on port N. Without it: the first free one of 50219, 45244, 45840, else a random free port.",
+	"  --require-key    Refuse (403) a registration call whose access key is missing or wrong. Without it the problem is only logged (the",
+	"                   replayed October page does not send the key; scripts such as VowTickets.cs do).",
 	"  --rsvp ok|full   How the RSVP is answered. ok (the default): success, with a booking number that grows with the time since the show",
 	"                   opened (sold out after 300). full: every RSVP gets the captured \"event is full\" answer (422).",
 	"",
@@ -107,6 +116,7 @@ bool open = false;
 bool sendEmail = false;   // --email
 bool underLoad = true;   // default; --no-load turns it off
 bool failures = false;   // --failures
+bool requireKey = false;   // --require-key
 for (int i = 0; i < args.Length; i++) {
 	if (args[i] == "--help") { foreach (var line in helpLines) Console.WriteLine(line); return; }
 	else if (args[i] == "--port" && i + 1 < args.Length) port = int.Parse(args[++i]);
@@ -114,8 +124,9 @@ for (int i = 0; i < args.Length; i++) {
 	else if (args[i] == "--email") sendEmail = true;
 	else if (args[i] == "--no-load") underLoad = false;
 	else if (args[i] == "--failures") failures = true;
+	else if (args[i] == "--require-key") requireKey = true;
 	else if (args[i] == "--rsvp" && i + 1 < args.Length && args[i + 1] is "ok" or "full") rsvpOk = args[++i] == "ok";
-	else { Console.WriteLine("Usage: SnlReplay [--port N] [--open] [--rsvp ok|full] [--email] [--no-load] [--failures]   (rsvp defaults to ok; no email is sent unless --email; the slow calls are on unless --no-load)");
+	else { Console.WriteLine("Usage: SnlReplay [--port N] [--open] [--rsvp ok|full] [--email] [--no-load] [--failures] [--require-key]   (rsvp defaults to ok; no email is sent unless --email; the slow calls are on unless --no-load)");
 		Console.WriteLine("Run with --help for a description of each option."); return; }
 }
 if (port == null) {   // no --port: try the preferred ports in order, then any free port (0 = picked by the system)
@@ -224,6 +235,7 @@ Snapshot BuildSnapshot() {
 	lock (buildLock) {
 		foreach (var show in shows) {
 			show.NewEventId = Guid.NewGuid().ToString();
+			show.NewKey = RandomText(8, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");   // like the real ones (Fsmv9M5q)
 			show.IssuedIds = new();
 			do show.NewJourneyId = Random.Shared.Next(1000, 4001); while (shows.Any(o => o != show && o.NewJourneyId == show.NewJourneyId));
 		}
@@ -246,13 +258,21 @@ Snapshot BuildSnapshot() {
 			if (!sequences.TryGetValue(key, out var seq)) sequences[key] = seq = new Sequence();
 			seq.Responses.Add(c);
 		}
+		// the open show list: each register_url gets its show's access key (?key=), as on the real site since 2026-12-03
+		var openList = copies.Single(c => c.Role == "events-open");
+		var openDoc = JsonNode.Parse(openList.Body)!;
+		foreach (var e in openDoc["events"]!.AsArray()) {
+			var show = shows.FirstOrDefault(sh => sh.NewEventId == e!["uuid"]?.GetValue<string>());
+			if (show != null && e!["register_url"] is JsonNode url) e["register_url"] = url.GetValue<string>() + "?key=" + show.NewKey;
+		}
+		openList.Body = Encoding.UTF8.GetBytes(openDoc.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
 		return new Snapshot(sequences, entries.Select(c => c.Host).Distinct().ToList(), entries,
-			copies.Single(c => c.Role == "events-coming-soon"), copies.Single(c => c.Role == "events-open"),
+			copies.Single(c => c.Role == "events-coming-soon"), openList,
 			shows.Select(sh => (sh.NewEventId, sh.NewJourneyId)).ToList());
 	}
 }
 void LogShowIds() {
-	foreach (var show in shows) Console.WriteLineEx($"   {show.Name + ":",-20} event {show.NewEventId}  journey {show.NewJourneyId}");
+	foreach (var show in shows) Console.WriteLineEx($"   {show.Name + ":",-20} event {show.NewEventId}  journey {show.NewJourneyId}  key {show.NewKey}");
 }
 Snapshot state = BuildSnapshot();
 // The default open time: the next 10:00 local time, today's if it is before 10:00 now and tomorrow's otherwise (any day of the week). In practice
@@ -340,6 +360,7 @@ string RegisteredJourney(Registration reg) {
 	var journey = (JsonObject)JsonNode.Parse(text)!;
 	journey["me"] = JsonNode.Parse(primary.ToJsonString());
 	journey["attendees"] = new JsonArray(reg.Attendees.Select(a => JsonNode.Parse(a.ToJsonString())).ToArray());
+	SetAccessKey(journey, reg.EventId);
 	int taken = reg.Booking - 1 + reg.Attendees.Count;   // seats taken once they are in
 	var inner = journey["journey"]!.AsObject();
 	journey["event"]!["next_registration_sequence_number"] = reg.Booking + reg.Attendees.Count;
@@ -427,7 +448,7 @@ app.Run(async http => {
 		registrations.Clear();
 		Interlocked.Exchange(ref pageRequests, 0);   // --failures starts over: the next registration page requests hang again
 		Interlocked.Exchange(ref openAtTicks, (DateTime.UtcNow + TimeSpan.FromSeconds(secs)).Ticks);
-		string newIds = string.Join("; ", shows.Select(sh => $"{sh.Name} event {sh.NewEventId} journey {sh.NewJourneyId}"));
+		string newIds = string.Join("; ", shows.Select(sh => $"{sh.Name} event {sh.NewEventId} journey {sh.NewJourneyId} key {sh.NewKey}"));
 		string opensAt = OpenAt().ToLocalTime().ToString("HH:mm:ss.fff");
 		string msg = $"show list is coming_soon now; opens in {secs} s at {opensAt}; closes {ClosedAfterOpen.TotalMinutes} min after that. New ids: {newIds}";   // the answer to the caller
 		Console.WriteLineEx($"TEST CONTROL: show list is coming_soon now; opens in {secs} s at [DarkYellow]{opensAt}[Restore]; closes {ClosedAfterOpen.TotalMinutes} min after that. New ids: {newIds}");
@@ -435,6 +456,13 @@ app.Run(async http => {
 		http.Response.ContentType = "text/plain";
 		await http.Response.WriteAsync(msg);
 		return;
+	}
+
+	// The access key (?key=) on the registration page and load-for-visitor: taken out of the query, so the captured answers (which have none) still
+	// match, and checked against the show's key (see the header).
+	if (method == "GET" && (IsPagePath(path) || (path.StartsWith("/api/v2/events/") && path.EndsWith("/load-for-visitor")))) {
+		(query, string? queryKey) = SplitKey(query);
+		if (!await KeyOk(http, path.Split('/')[path.StartsWith("/event/") ? 2 : 4], queryKey, $"{req.Method} {path}")) return;
 	}
 
 	if (method == "GET" && path == EventsPath && query == "") {
@@ -455,11 +483,13 @@ app.Run(async http => {
 	// any success / "event is full" answer.
 	if (method == "PUT" && path.StartsWith("/api/v2/events/") && path.EndsWith("/attendees/rsvp")) {
 		string? problem = null;
+		string? bodyKey = null;   // "key" in the body (the access key, since 2026-12-03); checked after the 400s below
 		try {
 			using var parsed = await JsonDocument.ParseAsync(req.Body);
 			req.Body.Position = 0;   // the answers below read it again
 			if (parsed.RootElement.ValueKind != JsonValueKind.Object) problem = "the body is not a JSON object";
 			else {
+				bodyKey = KeyIn(parsed.RootElement);
 				var missing = new List<string>();
 				foreach (var name in new[] { "rsvp", "plus_ones", "me", "journey", "group_id", "first_name", "last_name", "email" }) {
 					bool nullable = name is "me" or "group_id";
@@ -487,6 +517,7 @@ app.Run(async http => {
 			await http.Response.WriteAsync(new JsonObject { ["error"] = "Bad request: " + problem }.ToJsonString());
 			return;
 		}
+		if (!await KeyOk(http, path.Split('/')[4], bodyKey, $"PUT {path}")) return;
 	}
 
 	if (rsvpOk && method == "PUT" && path.StartsWith("/api/v2/events/") && path.EndsWith("/attendees/rsvp") && query == "" && BookingNumberNow() <= MaxBookingNumber) {
@@ -517,6 +548,7 @@ app.Run(async http => {
 	if (method == "POST" && path.StartsWith("/api/v2/events/") && path.EndsWith("/log-interaction")) {
 		var ofShow = shows.FirstOrDefault(sh => sh.NewEventId == path.Split('/')[4]);
 		string? bad = null;
+		string? bodyKey = null;   // "key" in the body (the access key, since 2026-12-03); checked after the 400s below
 		try {
 			using var logged = await JsonDocument.ParseAsync(req.Body);
 			req.Body.Position = 0;
@@ -524,6 +556,7 @@ app.Run(async http => {
 			if (ofShow == null) bad = "unknown event";
 			else if (root.ValueKind != JsonValueKind.Object) bad = "the body is not a JSON object";
 			else {
+				bodyKey = KeyIn(root);
 				// null for a missing or JSON null value, -1 for something that is not a number
 				long? Number(string name) => root.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out long n) ? n
 					: v.ValueKind == JsonValueKind.String && long.TryParse(v.GetString(), out long m) ? m : -1 : null;
@@ -541,6 +574,7 @@ app.Run(async http => {
 			await http.Response.WriteAsync(new JsonObject { ["error"] = "Bad request: " + bad }.ToJsonString());
 			return;
 		}
+		if (!await KeyOk(http, path.Split('/')[4], bodyKey, $"POST {path}")) return;
 	}
 
 	// The call that makes the real server send the confirmation email: log-interaction with the new attendee's id and an action id (a null action
@@ -595,11 +629,14 @@ app.Run(async http => {
 	http.Response.Headers["Cache-Control"] = "no-store";
 	AppendCookies(http, resp.Cookies);
 	byte[] responseBody = resp.Body;
-	if (rsvpOk && method == "GET" && path.EndsWith("/load-for-visitor") && query == "" && resp.Status == 200) {   // --rsvp full keeps the captured (sold out) numbers
+	if (method == "GET" && path.EndsWith("/load-for-visitor") && resp.Status == 200) {
 		var journey = (JsonObject)JsonNode.Parse(responseBody)!;
-		ApplyBookingClock(journey);
+		SetAccessKey(journey, path.Split('/')[4]);
+		if (rsvpOk && query == "") {   // --rsvp full keeps the captured (sold out) numbers
+			ApplyBookingClock(journey);
+			Console.WriteLineEx($"   seats: {journey["journey"]!["signup_count"]} of {journey["journey"]!["capacity"]} taken, next booking number {journey["event"]!["next_registration_sequence_number"]}{(journey["is_over_capacity"]!.GetValue<bool>() ? " (over capacity)" : "")}");
+		}
 		responseBody = Encoding.UTF8.GetBytes(journey.ToJsonString());
-		Console.WriteLineEx($"   seats: {journey["journey"]!["signup_count"]} of {journey["journey"]!["capacity"]} taken, next booking number {journey["event"]!["next_registration_sequence_number"]}{(journey["is_over_capacity"]!.GetValue<bool>() ? " (over capacity)" : "")}");
 	}
 	http.Response.ContentLength = responseBody.Length;
 	if (req.Method != "HEAD") await http.Response.Body.WriteAsync(responseBody);
@@ -634,6 +671,48 @@ void ScheduleFlipLogs() {
 	var doc = JsonNode.Parse(st.OpenTemplate.Body)!;
 	foreach (var e in doc["events"]!.AsArray()) { e!["status"] = "closed"; e.AsObject().Remove("register_url"); }
 	return (Encoding.UTF8.GetBytes(doc.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })), "closed");
+}
+
+// ---- the access key (see the header) ----
+// The registration page: /event/{uuid}/journeys/{id}
+static bool IsPagePath(string path) => System.Text.RegularExpressions.Regex.IsMatch(path, @"^/event/[0-9a-f-]{36}/journeys/\d+$");
+
+// Takes key=... out of a query string: (the rest, in its order; the key, or null if there is none).
+static (string Others, string? Key) SplitKey(string query) {
+	string? key = null;
+	var rest = new List<string>();
+	foreach (string part in query.Split('&', StringSplitOptions.RemoveEmptyEntries)) {
+		int eq = part.IndexOf('=');
+		if (eq > 0 && Uri.UnescapeDataString(part[..eq]) == "key") key = Uri.UnescapeDataString(part[(eq + 1)..]);
+		else rest.Add(part);
+	}
+	return (string.Join("&", rest), key);
+}
+
+// "key" in a JSON body, or null if it is missing or not a string.
+static string? KeyIn(JsonElement body) => body.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() : null;
+
+// Checks the key a call carried against its show's. True = go on answering. A missing or wrong key is logged; with --require-key it is answered
+// with a 403 here (made up: the real server's answer is not known) and false is returned. An unknown event id is left to the answers below.
+async Task<bool> KeyOk(HttpContext http, string eventId, string? key, string what) {
+	var show = shows.FirstOrDefault(sh => sh.NewEventId == eventId);
+	if (show == null || key == show.NewKey) return true;
+	string problem = key == null ? "NO access key" : $"WRONG access key \"{key}\" (this show's is {show.NewKey})";
+	if (!requireKey) {
+		Console.WriteLineEx($"   [Yellow]{what}: {problem}; answered anyway (the real page sends it since 2026-12-03; --require-key refuses it)[Restore]");
+		return true;
+	}
+	Console.WriteLineEx($"[Red]{what} -> 403 ({problem}, --require-key)[Restore]");
+	http.Response.StatusCode = 403;
+	http.Response.ContentType = "application/json";
+	await http.Response.WriteAsync(new JsonObject { ["message"] = "Invalid access key." }.ToJsonString());
+	return false;
+}
+
+// Puts the show's key into a journey answer as journey.access_key, as the real server does since 2026-12-03.
+void SetAccessKey(JsonObject journey, string eventId) {
+	var show = shows.FirstOrDefault(sh => sh.NewEventId == eventId);
+	if (show != null && journey["journey"] is JsonObject inner) inner["access_key"] = show.NewKey;
 }
 
 string? SmtpKey() {
@@ -717,6 +796,7 @@ class Show {
 	public int JourneyId { get; }      // as captured
 	public string NewEventId { get; set; } = "";
 	public int NewJourneyId { get; set; }
+	public string NewKey { get; set; } = "";   // the access key in register_url (?key=), new at every start / reset
 	public Dictionary<int, int> IssuedIds { get; set; } = new();   // captured step / action id -> the id made up for this show
 }
 
