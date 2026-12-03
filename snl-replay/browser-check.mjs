@@ -14,15 +14,9 @@
 // --headed:     show the browser window.
 // Only localhost is reached: every other request (fonts, analytics, the Pusher WebSocket) is blocked.
 // Exit code: 0 = no notes (the table matches the page), 1 = notes (printed), 2 = the registration did not get through (the reason is printed).
-import { chromium } from 'playwright-core';
-import fs from 'node:fs';
+import { parseArgs, log, sleep, server as replayServer, launchLocalChrome, reportNotes } from './browser-common.mjs';
 
-const opt = {};
-for (const a of process.argv.slice(2)) {
-	const m = a.match(/^--([a-z-]+)(?:=(.*))?$/);
-	if (!m || !['port', 'open-in', 'show', 'group-size', 'headed', 'chrome'].includes(m[1])) { console.error(`Unknown parameter: ${a} (see the top of browser-check.mjs)`); process.exit(2); }
-	opt[m[1]] = m[2] ?? true;
-}
+const opt = parseArgs(['port', 'open-in', 'show', 'group-size', 'headed', 'chrome'], 'browser-check.mjs');
 const base = `http://localhost:${opt.port ?? '45244'}`;
 const openIn = Number(opt['open-in'] ?? 5);
 const showRe = (opt.show ?? 'live') === 'dress' ? /dress/i : /live/i;
@@ -36,15 +30,7 @@ const SEL = {
 	stepperButton: '#VOW_custom_page_widget .vow-glass-stepper-pill__btn', stepperCount: '#VOW_custom_page_widget .vow-glass-stepper-pill__count',
 };
 
-const t0 = Date.now();
-const log = (s) => console.log(`${((Date.now() - t0) / 1000).toFixed(1).padStart(6)} s  ${s}`);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-async function server(path) {
-	const r = await fetch(base + path).catch((e) => { throw new Error(`the replay server at ${base} does not answer (${e.cause?.code ?? e.message}); start it first`); });
-	if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
-	return (r.headers.get('content-type') ?? '').includes('json') ? r.json() : r.text();
-}
+const server = (path) => replayServer(base, path);
 
 // Waits until fn() returns something truthy, every 250 ms, up to ms.
 async function until(fn, ms, what) {
@@ -66,13 +52,9 @@ try {
 	log(`replay server: ${await server(`/__replay/open-in/${openIn}`)}`);
 	await server('/__replay/checks?clear=1');
 
-	const chrome = opt.chrome ?? ['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe']
-		.find((f) => fs.existsSync(f));
-	if (!chrome || !fs.existsSync(chrome)) throw new Error('Chrome not found; give its path with --chrome=PATH');
-	browser = await chromium.launch({ executablePath: chrome, headless: !opt.headed });
-	const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-	await context.route((url) => url.hostname !== 'localhost', (route) => route.abort());
-	await context.routeWebSocket((url) => url.hostname !== 'localhost', (ws) => ws.close());
+	const chrome = await launchLocalChrome(opt);
+	browser = chrome.browser;
+	const context = chrome.context;
 	context.on('request', (req) => {
 		const u = new URL(req.url());
 		if (u.hostname !== 'localhost' || !u.pathname.startsWith('/api/') || u.pathname.endsWith('/by-url/nbc/events')) return;
@@ -143,11 +125,8 @@ await browser?.close();
 
 console.log('\nWhat the page sent to the API (field names only):');
 for (const c of calls) console.log(`  ${c}`);
-let notes = [];
-try { notes = (await server('/__replay/checks')).notes; } catch (e) { console.log(`\nCould not read the notes: ${e.message}`); exitCode = 2; }
-if (notes.length) {
-	console.log(`\nThe replay server noted ${notes.length} thing(s) about the page's calls. The field check in SnlReplay.cs (or replay-data/) does not match the page:`);
-	for (const n of notes) console.log(`  ${n}`);
-	if (exitCode === 0) exitCode = 1;
-} else if (exitCode === 0) console.log('\nNo notes: the replay server\'s field check matches what the page sends.');
+const notes = await reportNotes(base, "the page's calls", 'The field check in SnlReplay.cs (or replay-data/) does not match the page');
+if (notes < 0) exitCode = 2;
+else if (notes > 0 && exitCode === 0) exitCode = 1;
+else if (exitCode === 0) console.log('\nNo notes: the replay server\'s field check matches what the page sends.');
 process.exit(exitCode);

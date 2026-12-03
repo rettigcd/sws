@@ -22,8 +22,8 @@
 //      snl-replay/update_replay_from_fetched.py can put them into the replay server (it takes --fetched=<that folder>).
 //   4. If the build changed (until --accept), or with --test-replay: the REPLAY TEST (class ReplayTest). A copy of snl-replay/replay-data/ (in
 //      <download>/replay-test/) gets the new build, a replay server runs on that copy on a free port, then snl-replay/browser-check.mjs drives the
-//      new page in Chrome (its calls must match the replay's field table in SnlReplay.cs) and VowTickets.cs runs in every mode (each must register
-//      with no notes). The real replay-data/ is not touched. Needs python, node and Chrome; npm install for browser-check.mjs is done if needed.
+//      new page in Chrome (its calls must match the replay's field table in SnlReplay.cs), snl-replay/userscript-check.mjs runs SnlStandby.user.js
+//      in Chrome and VowTickets.cs runs in every mode (each must register with no notes). The real replay-data/ is not touched. Needs python, node and Chrome; npm install for browser-check.mjs is done if needed.
 // --full:   download and compare the code even when the build ids are the same as the baseline's.
 // --test-replay: download the code and run the replay test even when nothing changed (to check that the setup works).
 // --accept: after comparing, make what was found the new baseline, and put the downloaded build into snl-replay/replay-data/ (do it once the change
@@ -176,7 +176,7 @@ try {
 
 /// <summary>Tests a downloaded build in the replay server, without touching snl-replay/replay-data/: a copy of it gets the new build
 /// (update_replay_from_fetched.py), a replay server runs on that copy, then snl-replay/browser-check.mjs (the page's own calls against the
-/// replay's field table) and VowTickets.cs in every mode (the script's calls). The programs' output goes to files in &lt;download&gt;/replay-test/.</summary>
+/// replay's field table), snl-replay/userscript-check.mjs (SnlStandby.user.js's calls) and VowTickets.cs in every mode (the script's calls). The programs' output goes to files in &lt;download&gt;/replay-test/.</summary>
 static class ReplayTest {
 	static readonly string Repo = Site.RepoRoot();
 	static readonly string[] Modes = ["min", "partial", "full", "fast"];
@@ -218,6 +218,16 @@ static class ReplayTest {
 			if (code != 0) foreach (var l in output.Split('\n').Select(l => l.TrimEnd()).Where(l => l.Length > 0)) Out.Line($"     {l}");
 			ok &= code == 0;
 
+			// the userscript in Chrome (its own direct RSVP and the calls after it): must register with no notes
+			(code, output) = await Run("node", [Path.Combine(Repo, "snl-replay", "userscript-check.mjs"), $"--port={port}", "--open-in=3"], work, "userscript-check", TimeSpan.FromMinutes(4));
+			Out.Line(code switch {
+				0 => "  SnlStandby.user.js: registered, no notes.",
+				1 => "  SnlStandby.user.js: NOTES. It sends something the page does not, or leaves something out (fix scripts/SnlStandby.user.js):",
+				_ => "  SnlStandby.user.js: DID NOT REGISTER:",
+			}, code == 0 ? ConsoleColor.Green : ConsoleColor.Red);
+			if (code != 0) foreach (var l in output.Split('\n').Select(l => l.TrimEnd()).Where(l => l.Length > 0)) Out.Line($"     {l}");
+			ok &= code == 0;
+
 			// the script: every mode must register with no notes and no refusals
 			string config = Path.Combine(work, "test-config.json");
 			File.WriteAllText(config, """{ "Show": "Live", "FirstName": "Test", "LastName": "Person", "Email": "test@example.com", "GroupSize": 2 }""");
@@ -234,7 +244,6 @@ static class ReplayTest {
 				if (!registered) Out.Line($"     {Last(output)}");
 				ok &= good;
 			}
-			Out.Line("  (SnlStandby.user.js is not run here: test it in Chrome against a replay server, see its header.)");
 		} finally {
 			try { server.Kill(entireProcessTree: true); } catch (Exception) { }
 		}

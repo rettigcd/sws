@@ -7,7 +7,7 @@ dotnet run scripts/VowProbe.cs
 ```
 
 - **"No changes"**: nothing to do.
-- **New code on vow.app**: it is downloaded and tested at once against the replay server (the real page in Chrome, and `VowTickets.cs` in every mode), and it prints **NEXT STEPS**. In short: fix what the report points at (give the output to an AI if you like), run the same command again until the replay test passes, then run `dotnet run scripts/VowProbe.cs -- --accept` and commit.
+- **New code on vow.app**: it is downloaded and tested at once against the replay server (the real page in Chrome, `SnlStandby.user.js` in Chrome, and `VowTickets.cs` in every mode), and it prints **NEXT STEPS**. In short: fix what the report points at (give the output to an AI if you like), run the same command again until the replay test passes, then run `dotnet run scripts/VowProbe.cs -- --accept` and commit.
 
 Details: the top of `scripts/VowProbe.cs`. Needs dotnet, python, node and Chrome.
 
