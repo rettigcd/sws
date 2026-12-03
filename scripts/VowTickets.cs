@@ -1196,7 +1196,8 @@ async Task OpenShowInAsync(double seconds) {
 	using var response = await http.SendAsync(request);
 	string body = await response.Content.ReadAsStringAsync();
 	WriteStepLn(1, label, $"GET {path} -> {(int)response.StatusCode}");
-	Console.WriteLineEx($"   {Excerpt(body, 400)}");
+	foreach (string line in body.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Trim().Length > 0).Take(10))   // the server puts each show's ids on a line of its own
+		Console.WriteLineEx($"   {Excerpt(line, 300)}");
 	LogLn($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} 1. {label}: {(int)response.StatusCode} {body}");
 	if (!response.IsSuccessStatusCode)
 		throw new InvalidOperationException($"The replay server did not accept {path}: {(int)response.StatusCode} {Excerpt(body, 200)}");

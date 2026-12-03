@@ -506,10 +506,11 @@ app.Run(async http => {
 		registrations.Clear();
 		Interlocked.Exchange(ref pageRequests, 0);   // --failures starts over: the next registration page requests hang again
 		Interlocked.Exchange(ref openAtTicks, (DateTime.UtcNow + TimeSpan.FromSeconds(secs)).Ticks);
-		string newIds = string.Join("; ", shows.Select(sh => $"{sh.Name} event {sh.NewEventId} journey {sh.NewJourneyId} key {sh.NewKey}"));
+		// one line per show, as LogShowIds prints them at the start
+		string newIds = string.Concat(shows.Select(sh => $"\r\n   {sh.Name + ":",-20} event {sh.NewEventId}  journey {sh.NewJourneyId}  key {sh.NewKey}"));
 		string opensAt = OpenAt().ToLocalTime().ToString("HH:mm:ss.fff");
-		string msg = $"show list is coming_soon now; opens in {secs} s at {opensAt}; closes {ClosedAfterOpen.TotalMinutes} min after that. New ids: {newIds}";   // the answer to the caller
-		Console.WriteLineEx($"TEST CONTROL: show list is coming_soon now; opens in {secs} s at [DarkYellow]{opensAt}[Restore]; closes {ClosedAfterOpen.TotalMinutes} min after that. New ids: {newIds}");
+		string msg = $"show list is coming_soon now; opens in {secs} s at {opensAt}; closes {ClosedAfterOpen.TotalMinutes} min after that. New ids:{newIds}";   // the answer to the caller
+		Console.WriteLineEx($"TEST CONTROL: show list is coming_soon now; opens in {secs} s at [DarkYellow]{opensAt}[Restore]; closes {ClosedAfterOpen.TotalMinutes} min after that. New ids:{newIds}");
 		ScheduleFlipLogs();
 		http.Response.ContentType = "text/plain";
 		await http.Response.WriteAsync(msg);
