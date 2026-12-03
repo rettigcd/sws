@@ -27,7 +27,7 @@
 // --open-in=SECONDS: only with --replay. Before anything else, asks the replay server to put the show list back to coming_soon and open
 //           it SECONDS from now (its test endpoint /__replay/open-in/N; SECONDS may be fractional, 0 = open at once, at most 86400). The server also
 //           gives both shows new random event and journey ids, which this script then reads from the list as usual. The run time becomes that open
-//           time less 1 s (like Thursday 09:59:59 for a 10:00 open) and the run WAITS for it with the usual "Run In:" countdown, unless --no-wait.
+//           time less 1 s (like Thursday 09:59:59 for a 10:00 open) and the run WAITS for it with the usual "Show Open In:" countdown (to the open time), unless --no-wait.
 // Choosing: done at the run time from the events list; no uuid is stored anywhere. --title=TEXT, or "Show" in the profile
 //           file, picks the first upcoming event whose name contains the text (any case). If nothing matches, the first event that is open, has seats
 //           and has not passed is used instead.
@@ -560,6 +560,7 @@ bool WaitUntilRunTime() {
 
 	ctrlCStopsCleanly = true;
 	var redTimeSpan = TimeSpan.FromMinutes(5);
+	DateTime opensAt = showOpenTime ?? runTime;   // the countdown's target (always known when there is a run time to wait for)
 	var nextShowCheck = now.AddSeconds(ShowCheckEverySeconds);
 	var nextBuildCheck = now.AddSeconds(BuildCheckEverySeconds);
 	SetCursorVisible(false);	// the countdown rewrites its line twice a second; a visible cursor would flicker back and forth
@@ -573,9 +574,13 @@ bool WaitUntilRunTime() {
 				nextBuildCheck = now.AddSeconds(BuildCheckEverySeconds);
 				_ = CheckSiteBuildAsync();
 			}
+			// The countdown shows the time to the show's OPENING; the wait itself ends at the run time, a little earlier (StartLeadMs()).
 			TimeSpan remaining = runTime - now;
+			TimeSpan toOpen = opensAt - now;
+			string days = toOpen.Days > 0 ? $"{toOpen.Days} {(toOpen.Days == 1 ? "Day" : "Days")} " : "";
 			countdownShowing = true;
-			Console.WriteEx($"\rRun In: [Bg::DarkBlue][{(remaining < redTimeSpan ? "Red" : "Green")}]{remaining.Days} Days {remaining:hh\\:mm\\:ss}[Restore][Bg::Restore] at {runTime:HH:mm:ss} on {runTime:MMM d}  (Control-C to exit)");
+			// trailing spaces: the line is rewritten in place, and it gets shorter when the days part goes
+			Console.WriteEx($"\rShow Open In: [Bg::DarkBlue][{(toOpen < redTimeSpan ? "Red" : "Green")}]{days}{toOpen:hh\\:mm\\:ss}[Restore][Bg::Restore] at {opensAt:HH:mm:ss} on {opensAt:MMM d}  (Control-C to exit)      ");
 			stop.Token.WaitHandle.WaitOne((int)Math.Min(remaining.TotalMilliseconds, 500));
 			now = DateTime.Now;
 		}
@@ -586,6 +591,8 @@ bool WaitUntilRunTime() {
 	ctrlCStopsCleanly = false;
 	countdownShowing = false;
 	Console.WriteLineEx("");
+	if (!stop.IsCancellationRequested && opensAt > DateTime.Now)
+		Console.WriteLineEx($"Starting now, {(opensAt - DateTime.Now).TotalSeconds:0} s before the show opens (mode {runConfig.ModeName}).");
 
 	return !stop.IsCancellationRequested;
 }
@@ -1168,7 +1175,7 @@ async Task OpenShowInAsync(double seconds) {
 	LogLn($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} 1. {label}: {(int)response.StatusCode} {body}");
 	if (!response.IsSuccessStatusCode)
 		throw new InvalidOperationException($"The replay server did not accept {path}: {(int)response.StatusCode} {Excerpt(body, 200)}");
-	// the run time becomes this open time, less the usual lead, so the wait for the run time (the "Run In:" countdown) counts down to it
+	// the run time becomes this open time, less the usual lead, so the wait for the run time ends just before it (the "Show Open In:" countdown counts to the open time itself)
 	runTime = opensAt.AddMilliseconds(-StartLeadMs());
 	showOpenTime = opensAt;
 	Console.WriteLineEx($"   run time set to {runTime:HH:mm:ss.fff}; the show opens at {opensAt:HH:mm:ss.fff}");
