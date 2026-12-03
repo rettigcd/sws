@@ -229,11 +229,11 @@ static class ReplayTest {
 			ok &= code == 0;
 
 			// the script: every mode must register with no notes and no refusals
-			string config = Path.Combine(work, "test-config.json");
-			File.WriteAllText(config, """{ "Show": "Live", "FirstName": "Test", "LastName": "Person", "Email": "test@example.com", "GroupSize": 2 }""");
+			string profiles = Path.Combine(work, "test-profiles.json");
+			File.WriteAllText(profiles, """{ "test": { "Show": "Live", "FirstName": "Test", "LastName": "Person", "Email": "test@example.com", "GroupSize": 2 } }""");
 			foreach (var mode in Modes) {
 				await http.GetStringAsync("/__replay/checks?clear=1");
-				(code, output) = await Run("dotnet", ["run", Path.Combine(Repo, "scripts", "VowTickets.cs"), "--", $"--config={config}", $"--mode={mode}",
+				(code, output) = await Run("dotnet", ["run", Path.Combine(Repo, "scripts", "VowTickets.cs"), "--", $"--profiles={profiles}", "--config=test", $"--mode={mode}",
 					$"--replay={port}", "--open-in=2"], work, $"vowtickets-{mode}", TimeSpan.FromMinutes(3));
 				var notes = JsonNode.Parse(await http.GetStringAsync("/__replay/checks"))!["notes"]!.AsArray().Select(n => (string)n!).ToList();
 				bool registered = output.Contains("REGISTERED");

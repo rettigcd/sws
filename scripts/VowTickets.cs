@@ -5,14 +5,15 @@
 // Everything here is based on the captures saz/snl_sep_24/snl_sep_24_part_1.saz and snl_sep_24_part_2.saz,
 // documented in docs/VOW_SNL_FLOW.md (read it first; section numbers below refer to it).
 //
-// Run:      dotnet run scripts/VowTickets.cs -- --config=FILE [--mode=min|partial|full|fast] [--no-submit] [--list] [--no-wait]
+// Run:      dotnet run scripts/VowTickets.cs -- --config=NAME [--profiles=FILE] [--mode=min|partial|full|fast] [--no-submit] [--list] [--no-wait]
 //                                               [--title=TEXT] [--group-size=N] [--proxy=PORT] [--no-proxy] [--help]
-// --config: REQUIRED. The JSON file with the attendee and show (see UserConfig; example: credentials/dean.json). The .json suffix is
-//           optional, and a bare name is also looked for in the credentials/ folder (git-ignored: these files hold personal data).
-//           --title and --group-size override the file, in any order.
+// --config: REQUIRED. The name of the profile (attendee and show) to use: an entry of credentials/profiles.json (any case), found next to the
+//           scripts/ folder, wherever this is run from. That file is git-ignored (it holds personal data) and holds one entry per person:
+//             { "dean": { "Show": "dress", "FirstName": "...", "LastName": "...", "Email": "...", "GroupSize": 2, "RunAt": "forSNL" }, "chris": { ... } }
+//           (each entry is a UserConfig). --profiles=FILE reads another file of the same layout. --title and --group-size override the profile.
 // Default:  full mode, and the RSVP IS sent. Add --no-submit for a dry run: the steps before the RSVP are sent, then the RSVP is NOT sent.
 // --list:   print every event (uuid, start, status, seats, name) after step 3 and stop. Skips the wait for the run time.
-// --no-wait: skip the wait for the run time (Thursday 09:59:59 for SNL configs) and start right away.
+// --no-wait: skip the wait for the run time (Thursday 09:59:59 for profiles with RunAt "forSNL") and start right away.
 // Retries: 5xx answers and network errors are retried one try at a time. The first events list and the journey load keep trying every second for
 //           up to 12 s; the RSVP gets up to 5 tries, 2 s apart, and none when the rate limit counter is low (see RsvpMaxAttempts and the constants at the top).
 // --replay=PORT|URL: test against the local replay server (snl-replay/SnlReplay.cs) instead of the real vow.app. PORT is shorthand for
@@ -27,12 +28,12 @@
 //           it SECONDS from now (its test endpoint /__replay/open-in/N; SECONDS may be fractional, 0 = open at once, at most 86400). The server also
 //           gives both shows new random event and journey ids, which this script then reads from the list as usual. The run time becomes that open
 //           time less 1 s (like Thursday 09:59:59 for a 10:00 open) and the run WAITS for it with the usual "Run In:" countdown, unless --no-wait.
-// Choosing: done at the run time from the events list; no uuid is stored anywhere. --title=TEXT, or "Show" in the config
+// Choosing: done at the run time from the events list; no uuid is stored anywhere. --title=TEXT, or "Show" in the profile
 //           file, picks the first upcoming event whose name contains the text (any case). If nothing matches, the first event that is open, has seats
 //           and has not passed is used instead.
 // Early check: while waiting for the run time, the same choice is tested against the events list at the start and then every minute (green: found;
 //           red: no event matches, with the names the list has; yellow: list empty or unreadable). It prints only when the answer changes, so there
-//           is time to fix the config's Show before the opening. It never stops the run.
+//           is time to fix the profile's Show before the opening. It never stops the run.
 // Build check: at the start and then every 5 minutes while waiting, vow.app's builds are compared with the baseline scripts/VowProbe.cs saved
 //           (scripts/VowProbe.baseline.json). New code since the last probe run is printed in red (run VowProbe to see what changed). Never stops the run.
 // Pusher:   the key and cluster are read from go.vow.app's page settings at the start (partial, full and fast modes); the built-in ones are the fallback.
@@ -55,7 +56,7 @@
 //           Full mode sends every call after the event opens, in the browser's order. The auth check and the Pusher connection do not
 //           depend on the event, so they COULD be sent during the polling to save time at the opening; see steps 6 and 8.
 // Events:   the list is read from the vow.app "by-url" name NBC uses (Vow.SnlSlug, "nbc"). This script is for SNL only, so it is not a config setting.
-// Note:     every run without --no-submit registers with the data in the config and takes a real spot. Use --no-submit to test.
+// Note:     every run without --no-submit registers with the data in the profile and takes a real spot. Use --no-submit to test.
 //
 // What was tested (2026-09-24, both events full, RSVP sent with placeholder data; docs/VOW_SNL_FLOW.md 7.6):
 //   The RSVP got the same answer, 422 "This event is full", with: partial mode; full mode; no cookies at all; a made-up X-Socket-ID;
@@ -123,7 +124,7 @@ const int BackgroundWaitSeconds = 60;
 // The RSVP has NO limit of its own on purpose (it keeps HttpClient's 100 s): it is the one call that must not be cut off, because the server may be
 // about to accept it. What happens after a failed RSVP is described in Step11_SubmitRsvp.
 
-// While waiting for the run time, the show name from the config (or --title) is checked against the events list once at the start and then
+// While waiting for the run time, the show name from the profile (or --title) is checked against the events list once at the start and then
 // every this many seconds, so a wrong or renamed show is found with time to fix it, not at 09:59:59 when the selection is made.
 const int ShowCheckEverySeconds = 60;
 // The build check (CheckSiteBuildAsync): at the start and then every this many seconds during the wait, the vow.app builds are compared with
@@ -138,7 +139,7 @@ Func<VowEvent, bool> available = e => e.IsOpen && e.SlotsAvailable > 0 && !e.Has
 Func<VowEvent, bool> selector = available;
 DateTime runTime = DateTime.Now;
 DateTime? showOpenTime = null;	// when the show opens, if known (the SNL schedule, or the replay server's --open-in): the end of the run reports the time since then
-string selectorText = "";	// what the selector looks for, in words: the config's Show, or --title
+string selectorText = "";	// what the selector looks for, in words: the profile's Show, or --title
 string lastShowCheck = "";	// the text of the last show check that was printed; a check prints only when its result changes
 bool countdownShowing = false;	// the countdown line (rewritten in place, no newline) is the last thing on the screen
 bool firstShowCheck = true;	// the first show check always prints its step line; later ones only when something is wrong
@@ -146,28 +147,29 @@ Task? pusherSettings = null;	// reading the Pusher key and cluster from go.vow.a
 string lastBuildCheck = "";	// the text of the last build check that was printed; like the show check, it prints only when its result changes
 DateTime scriptStart = DateTime.Now;
 
-const string Usage = "Usage: dotnet run scripts/VowTickets.cs -- --config=FILE [--mode=min|partial|full|fast] [--no-submit] [--list] [--no-wait] [--title=TEXT] [--group-size=N] [--replay=PORT|URL] [--open-in=SECONDS] [--separate=SECONDS] [--proxy=PORT] [--no-proxy] [--help]   (--help describes each option)";
+const string Usage = "Usage: dotnet run scripts/VowTickets.cs -- --config=NAME [--profiles=FILE] [--mode=min|partial|full|fast] [--no-submit] [--list] [--no-wait] [--title=TEXT] [--group-size=N] [--replay=PORT|URL] [--open-in=SECONDS] [--separate=SECONDS] [--proxy=PORT] [--no-proxy] [--help]   (--help describes each option)";
 
-// --help: every option, one per line, in alphabetical order within its section (options, then the config overrides)
+// --help: every option, one per line, in alphabetical order within its section (options, then the profile overrides)
 string[] helpLines = {
-	"VowTickets: registers for SNL Standby tickets on vow.app. Usage: dotnet run scripts/VowTickets.cs -- --config=FILE [options]",
+	"VowTickets: registers for SNL Standby tickets on vow.app. Usage: dotnet run scripts/VowTickets.cs -- --config=NAME [options]",
 	"",
-	"  --config=FILE      REQUIRED. JSON file with the attendee and show (the .json suffix is optional; a bare name is also looked for in credentials/).",
+	"  --config=NAME      REQUIRED. The profile (attendee and show) to use: the entry NAME (any case) in credentials/profiles.json.",
 	"  --help             Show this list and exit.",
 	"  --list             Print every event (uuid, start, status, seats, name) and stop. Skips the wait for the run time.",
 	"  --mode=MODE        min|partial|full|fast What is sent once the event is open: min = just the RSVP; partial = journey, RSVP, then the report that triggers the email; full (the default) = copy the browser; fast = partial, but cookies and Pusher before the open (starts 15 s early) and the RSVP does not wait for the journey.",
 	"  --no-proxy         Connect directly: ignore the system-wide proxy setting. Cannot be combined with --proxy.",
 	"  --no-submit        Dry run: do NOT send the RSVP. Without it the RSVP is sent and takes a real spot.",
-	"  --no-wait          Do not wait for the run time (Thursday 09:59:59 for SNL configs); start right away.",
+	"  --no-wait          Do not wait for the run time (Thursday 09:59:59 for profiles with RunAt \"forSNL\"); start right away.",
 	"  --open-in=SECONDS  Only with --replay: make the replay server's show open SECONDS from now (0 to 86400). The run waits for it.",
+	"  --profiles=FILE    Read the profiles from FILE instead of credentials/profiles.json (same layout).",
 	"  --proxy=PORT       Send every request through the HTTP proxy at http://127.0.0.1:PORT (e.g. Fiddler on 8888), even requests to localhost.",
 	"  --separate=SECONDS Wait this long (1 to 3600) between steps 12 and 13 after a successful RSVP, to see which one triggers the confirmation email: note when the email arrives. Do not stop the run during the wait. Not with --mode=min.",
 	"  --replay=PORT|URL  Test against the local replay server instead of vow.app (PORT means http://localhost:PORT). Nothing is sent to the real site.",
 	"  --submit           Send the RSVP. This is the default; it is still accepted so older commands keep working.",
 	"",
-	"Config overrides (replace the same setting in the config file):",
-	"  --group-size=N     Total people including you. Overrides the config.",
-	"  --title=TEXT       Use the first upcoming event whose name contains TEXT (any case). Overrides the config's Show.",
+	"Profile overrides (replace the same setting of the profile):",
+	"  --group-size=N     Total people including you. Overrides the profile's GroupSize.",
+	"  --title=TEXT       Use the first upcoming event whose name contains TEXT (any case). Overrides the profile's Show.",
 };
 const int HelpWidth = 100;   // --help lines are wrapped to this many characters
 // Wraps one help line at word boundaries. A line of the form "  --option   description" continues under the start of its description; any other line
@@ -190,7 +192,8 @@ IEnumerable<string> WrapHelp(string line, int width) {
 	}
 	yield return row.ToString();
 }
-string? configArg = null;
+string? configArg = null;	// --config=NAME: the profile's name
+string? profilesArg = null;	// --profiles=FILE: another profiles file than credentials/profiles.json
 string? replayServer = null;
 double? openShowIn = null;
 int? proxyPort = null;
@@ -208,8 +211,9 @@ for (int i = 0; i < args.Length; i++) {
 
 		case "--help" when value == null: foreach (string line in helpLines.SelectMany(l => WrapHelp(l, HelpWidth))) Console.WriteLineEx(line); return 0;
 
-		// attendee + show file (required; applied after all arguments are read, so the overrides below win)
+		// the profile: attendee + show (required; applied after all arguments are read, so the overrides below win), and the file it is in
 		case "--config" when value != null: configArg = value!; break;
+		case "--profiles" when value != null: profilesArg = value!; break;
 
 		// event selection
 		case "--title" when value != null: {
@@ -306,27 +310,32 @@ if (replayServer != null) {
 		(openShowIn == null ? "No wait for the run time." : runConfig.Wait ? "The run waits for the open time set by --open-in." : "No wait (--no-wait)."));
 }
 
-// ---- Load the config file, then apply the command-line overrides. ----
+// ---- Load the profile (--config=NAME, an entry of the profiles file), then apply the command-line overrides. ----
+string profilesPath = Path.GetFullPath(profilesArg ?? Path.Combine(ScriptsFolder(), "..", "credentials", "profiles.json"));
 if (configArg == null) {
-	Console.Error.WriteLine("Missing --config=FILE (the JSON file with the attendee and show, e.g. credentials/dean.json).");
+	Console.Error.WriteLine($"Missing --config=NAME (the profile with the attendee and show: an entry of {profilesPath}).");
 	Console.Error.WriteLine(Usage);
 	return 2;
 }
-string? configPath = FindConfigFile(configArg);
-if (configPath == null) {
-	Console.Error.WriteLine($"Config file not found: {configArg} (also tried with .json, and in the credentials folder).");
-	return 2;
-}
-UserConfig config;
+Dictionary<string, UserConfig> profiles;
 try {
-	config = JsonSerializer.Deserialize<UserConfig>(File.ReadAllText(configPath), JsonOptions)
-		?? throw new InvalidOperationException("the file is empty");
+	profiles = new Dictionary<string, UserConfig>(
+		JsonSerializer.Deserialize<Dictionary<string, UserConfig>>(File.ReadAllText(profilesPath), JsonOptions) ?? throw new InvalidOperationException("the file is empty"),
+		StringComparer.OrdinalIgnoreCase);
 }
 catch (Exception ex) {
-	Console.Error.WriteLine($"Could not read {configPath}: {ex.Message}");
+	Console.Error.WriteLine($"Could not read the profiles file {profilesPath}: {(ex is FileNotFoundException ? "it does not exist" : ex.Message)}");
+	Console.Error.WriteLine("It holds one entry per person: { \"dean\": { \"Show\": \"dress\", \"FirstName\": \"...\", \"LastName\": \"...\", \"Email\": \"...\", \"GroupSize\": 2, \"RunAt\": \"forSNL\" }, ... }");
 	return 2;
 }
-Console.WriteLineEx($"Config file: {Path.GetFullPath(configPath)}");
+if (!profiles.TryGetValue(configArg, out UserConfig? config)) {
+	Console.Error.WriteLine($"No profile \"{configArg}\" in {profilesPath}. It has: {(profiles.Count == 0 ? "(none)" : string.Join(", ", profiles.Keys))}."
+		+ (configArg.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || configArg.Contains('/') || configArg.Contains('\\')
+			? " (--config now takes a profile name, not a file.)" : ""));
+	return 2;
+}
+string profileName = profiles.Keys.First(k => k.Equals(configArg, StringComparison.OrdinalIgnoreCase));   // as written in the file
+Console.WriteLineEx($"Profile: {profileName} in {profilesPath}");
 Console.WriteLineEx($"Mode: {runConfig.ModeNameColored} ({runConfig.ModeDescription}){(runConfig.ModeGiven ? "" : " - the default; change it with --mode=min|partial|full|fast")}");
 context.InitializeFrom(config);
 selector = e => e.Name.Contains(context.Show, StringComparison.OrdinalIgnoreCase) && !e.HasPassed;
@@ -334,7 +343,7 @@ if (config.RunAt == ForSNL)
 	{ runTime = GetNextThursday10Am(-StartLeadMs()); showOpenTime = runTime.AddMilliseconds(StartLeadMs()); }	// 09:59:59 (09:59:45 in fast mode): the first request (and its connection setup) happens before the opening; the polling catches it
 if (groupSizeOverride != null) context.GroupSize = groupSizeOverride.Value;
 if (selectorOverride != null) selector = selectorOverride;
-selectorText = selectorOverrideText ?? $"the config's Show \"{context.Show}\"";
+selectorText = selectorOverrideText ?? $"the profile's Show \"{context.Show}\"";
 
 
 // Control-C during the wait (WaitUntilRunTime) or the polling (Step4_PollUntilOpen) stops cleanly, so the log is still written.
@@ -372,10 +381,10 @@ context.Http = http;
 var logItems = new List<string>();
 void LogLn(string s){ logItems.Add(s); logItems.Add("\r\n"); }
 LogLn($"{scriptStart:yyyy-MM-dd HH:mm:ss.fff} SCRIPT STARTED");
-// What this run was started with, so a log can be matched to its settings later: the command line as given and the values read from the config file.
+// What this run was started with, so a log can be matched to its settings later: the command line as given and the values of the profile.
 LogLn($"Command line:  {(args.Length == 0 ? "(no parameters)" : string.Join(" ", args.Select(a => a.Contains(' ') ? $"\"{a}\"" : a)))}");
 LogLn($"Mode:          {runConfig.ModeName} ({runConfig.ModeDescription}){(runConfig.ModeGiven ? "" : " - the default")}");
-LogLn($"Config file:   {Path.GetFullPath(configPath)}");
+LogLn($"Profile:       {profileName} in {profilesPath}");
 LogLn($"  Show:        {config.Show}");
 LogLn($"  FirstName:   {config.FirstName}");
 LogLn($"  LastName:    {config.LastName}");
@@ -618,7 +627,7 @@ async Task CheckShowNameAsync() {
 			color = ConsoleColor.Red;
 			// one show per line, with its start (local time): a show that has already started does not match even when the name does
 			string list = string.Concat(events.Select(e => $"\r\n    \"{e.Name}\" ({e.Status}, starts {DateTimeOffset.Parse(e.StartsAt).LocalDateTime:ddd MMM d HH:mm})"));
-			message = $"Show check: NO EVENT MATCHES {selectorText}. Fix the config's Show (or --title) before the opening. The list has:{list}";
+			message = $"Show check: NO EVENT MATCHES {selectorText}. Fix the profile's Show (or use --title) before the opening. The list has:{list}";
 		}
 		else {
 			color = ConsoleColor.Green;
@@ -1129,13 +1138,6 @@ async Task Step13_LogRsvpResult(Context context) {
 // =======================================
 // ========  Helpers  ====================
 // =======================================
-
-// Finds the config file: as given, with ".json" added, then the same two in the credentials folder (relative to the current directory).
-string? FindConfigFile(string name) {
-	string withJson = name.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? name : name + ".json";
-	string[] candidates = [name, withJson, Path.Combine("credentials", name), Path.Combine("credentials", withJson)];
-	return candidates.FirstOrDefault(File.Exists);
-}
 
 // The next Thursday (today if it is Thursday) at 10:00 local time plus msOffset, which may be negative (start before 10:00).
 DateTime GetNextThursday10Am(int msOffset) {
