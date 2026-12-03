@@ -316,7 +316,7 @@ catch (Exception ex) {
 	return 2;
 }
 Console.WriteLineEx($"Config file: {Path.GetFullPath(configPath)}");
-Console.WriteLineEx($"Mode: {runConfig.ModeName} ({runConfig.ModeDescription}){(runConfig.ModeGiven ? "" : " - the default; change it with --mode=min|partial|full")}");
+Console.WriteLineEx($"Mode: {runConfig.ModeNameColored} ({runConfig.ModeDescription}){(runConfig.ModeGiven ? "" : " - the default; change it with --mode=min|partial|full|fast")}");
 context.InitializeFrom(config);
 selector = e => e.Name.Contains(context.Show, StringComparison.OrdinalIgnoreCase) && !e.HasPassed;
 if (config.RunAt == ForSNL)
@@ -361,6 +361,17 @@ context.Http = http;
 var logItems = new List<string>();
 void LogLn(string s){ logItems.Add(s); logItems.Add("\r\n"); }
 LogLn($"{scriptStart:yyyy-MM-dd HH:mm:ss.fff} SCRIPT STARTED");
+// What this run was started with, so a log can be matched to its settings later: the command line as given and the values read from the config file.
+LogLn($"Command line:  {(args.Length == 0 ? "(no parameters)" : string.Join(" ", args.Select(a => a.Contains(' ') ? $"\"{a}\"" : a)))}");
+LogLn($"Mode:          {runConfig.ModeName} ({runConfig.ModeDescription}){(runConfig.ModeGiven ? "" : " - the default")}");
+LogLn($"Config file:   {Path.GetFullPath(configPath)}");
+LogLn($"  Show:        {config.Show}");
+LogLn($"  FirstName:   {config.FirstName}");
+LogLn($"  LastName:    {config.LastName}");
+LogLn($"  Email:       {config.Email}");
+LogLn($"  GroupSize:   {config.GroupSize}");
+LogLn($"  RunAt:       {config.RunAt ?? "(not set: start at once)"}");
+LogLn("");
 // The page view (step 5) is not awaited where it is sent; it is awaited at the end so its response still gets logged.
 Task? pageView = null;
 // The log-interaction reports (steps 9, 10, 12 and 13) are not waited for either: the site's code sends them and carries on, and so does this
@@ -411,7 +422,7 @@ try {
 		await Step4_PollUntilOpen(context);
 
 	Console.WriteLineEx($"[Green]   Selected Event: \"{context.SelectedEvent.Name}\" on {context.SelectedEvent.StartsAt}, status {context.SelectedEvent.Status}, {context.SelectedEvent.SlotsAvailable} seats [Restore](uuid {context.SelectedEvent.Uuid} journey {context.SelectedEvent.JourneyId} key {context.SelectedEvent.AccessKey ?? "(none)"})");
-	Console.WriteLineEx($"   mode={runConfig.ModeName} ({runConfig.ModeDescription})");
+	Console.WriteLineEx($"   mode={runConfig.ModeNameColored} ({runConfig.ModeDescription})");
 
 	// 5-6. What the browser does when the registration page opens. (full mode only; not proven required)
 	// The page view is HTML from go.vow.app that the API cannot see, so nothing waits for it (it runs alongside the calls below).
@@ -1365,9 +1376,11 @@ public sealed class RunConfig {
 	public string ModeDescription => Mode switch {
 		1 => "just the RSVP",
 		2 => "load the journey, the RSVP, then report it for the confirmation email",
-		4 => "cookies and Pusher before the open; the RSVP does not wait for the journey; then report it for the confirmation email",
+		4 => "cookies and Pusher early; RSVP doesn't wait for the journey; then report for the email",
 		_ => "copy the browser",
 	};
+	/// <summary>The mode name in a colour that stands out (nothing else uses magenta), for the console; the description stays normal.</summary>
+	public string ModeNameColored => $"[Magenta]{ModeName}[Restore]";
 	public bool Submit { get; set; } = true;	// --no-submit turns it off (dry run)
 	public bool ListOnly { get; set; }
 	public bool Wait { get; set; } = true;
