@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SNL Standby (vow.app)
 // @namespace    https://github.com/rettigcd/sws
-// @version      1.1
+// @version      1.2
 // @description  Picks the Live Show or the Dress Rehearsal on the NBC SNL Standby page, fills in the vow.app registration form, sets the group size and submits.
 // @match        https://snlstandby.nbcuni.com/*
 // @match        https://pro.vow.app/public/nbc*
@@ -1090,6 +1090,12 @@
 			const left = formatCountdown(msLeft);
 			const speedupText = speedupDecided ? `mode ${speedup} (${speedupWhy})` : speedupWhy;
 			const modeColor = { 1: '#f9a825', 0: '#546e7a' }[speedup];
+			// how the RSVP will be sent (see CONFIG.DIRECT_RSVP / SUBMIT); with a direct RSVP the speed-up is only the fallback
+			const direct = CONFIG.DIRECT_RSVP && CONFIG.SUBMIT;
+			const [submitChip, submitColor, submitWhy] = direct ? ['direct RSVP', '#2e7d32', 'sent from this page the moment the show opens; the registration page only if it fails']
+				: CONFIG.SUBMIT ? ['registration page', '#546e7a', 'opens it, fills in the form and clicks SUBMIT']
+				: ['practice', '#ffd54f', 'fills in the form; you click SUBMIT'];
+			const speedupLabel = direct ? 'Speed-up (if direct fails)' : 'Speed-up';
 			const reached = msLeft <= 0;
 			let doing;   // the last line: what is going on now
 			if (!rapid) doing = `Rapid polling starts ${CONFIG.RAPID_POLL_LEAD_SECONDS} s before opening.`;
@@ -1099,12 +1105,13 @@
 			if (nameProblem) warnings.push(nameProblem);
 			if (rapid && listErrors >= 2) warnings.push(`The show list is not answering properly: ${listErrorText} (${listErrors} requests in a row).`);
 			await banner(
-				`"${show.label}" opens ${opensAt}${testOpenAt ? ' (TEST)' : ''}\nCountdown  ${left}\nSpeed-up: ${speedupText}\n${doing}${warnings.map((w) => '\n' + w).join('')}`,
+				`"${show.label}" opens ${opensAt}${testOpenAt ? ' (TEST)' : ''}\nCountdown  ${left}\nSubmit: ${submitChip} (${submitWhy})\n${speedupLabel}: ${speedupText}\n${doing}${warnings.map((w) => '\n' + w).join('')}`,
 				warnings.length ? 'warn' : 'info', true,
 				`<div style="font-size:13px"><b>${esc(show.label)}</b> opens ${esc(opensAt)}${testOpenAt ? ' ' + chip('TEST', '#ffd54f', '#222') : ''}</div>` +
 				`<div style="margin:3px 0"><span style="opacity:.85">Countdown</span> <span style="font:700 26px/1.15 Consolas,monospace;letter-spacing:1px;background:rgba(0,0,0,.28);border-radius:4px;padding:0 8px">${esc(left)}</span>` +
 				`${rapid ? ' ' + chip(reached ? 'OPEN TIME REACHED' : 'RAPID POLLING', reached ? '#2e7d32' : '#b26a00') : ''}</div>` +
-				`<div>Speed-up: ${speedupDecided ? chip('mode ' + speedup, modeColor) + ' <span style="opacity:.85">' + esc(speedupWhy) + '</span>' : '<span style="opacity:.85">' + esc(speedupWhy) + '</span>'}</div>` +
+				`<div>Submit: ${chip(submitChip, submitColor, submitColor === '#ffd54f' ? '#222' : undefined)} <span style="opacity:.85">${esc(submitWhy)}</span></div>` +
+				`<div>${esc(speedupLabel)}: ${speedupDecided ? chip('mode ' + speedup, modeColor) + ' <span style="opacity:.85">' + esc(speedupWhy) + '</span>' : '<span style="opacity:.85">' + esc(speedupWhy) + '</span>'}</div>` +
 				`<div style="opacity:.85">${esc(doing)}</div>` +
 				warnings.map((w) => `<div style="margin-top:4px;padding:3px 6px;background:rgba(0,0,0,.35);border-left:4px solid #ff5252;border-radius:3px"><b>Check this:</b> ${esc(w)}</div>`).join(''));
 		}
