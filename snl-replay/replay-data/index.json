@@ -1175,6 +1175,17 @@
   "id": 638,
   "method": "GET",
   "host": "go.vow.app",
+  "path": "/_nuxt/fa-brands-400.D2uq21Pt.ttf",
+  "query": "",
+  "status": 200,
+  "contentType": "font/ttf",
+  "cookies": [],
+  "file": "bodies/go.vow.app/_nuxt_fa-brands-400.D2uq21Pt.ttf"
+ },
+ {
+  "id": 639,
+  "method": "GET",
+  "host": "go.vow.app",
   "path": "/_nuxt/fa-duotone-900.Cd0D57RO.woff2",
   "query": "",
   "status": 200,
@@ -1183,7 +1194,29 @@
   "file": "bodies/go.vow.app/_nuxt_fa-duotone-900.Cd0D57RO.woff2"
  },
  {
-  "id": 639,
+  "id": 640,
+  "method": "GET",
+  "host": "go.vow.app",
+  "path": "/_nuxt/fa-duotone-900.Dtzf3pUr.ttf",
+  "query": "",
+  "status": 200,
+  "contentType": "font/ttf",
+  "cookies": [],
+  "file": "bodies/go.vow.app/_nuxt_fa-duotone-900.Dtzf3pUr.ttf"
+ },
+ {
+  "id": 641,
+  "method": "GET",
+  "host": "go.vow.app",
+  "path": "/_nuxt/fa-light-300.CkZKT5UH.ttf",
+  "query": "",
+  "status": 200,
+  "contentType": "font/ttf",
+  "cookies": [],
+  "file": "bodies/go.vow.app/_nuxt_fa-light-300.CkZKT5UH.ttf"
+ },
+ {
+  "id": 642,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/fa-light-300.DSvnV_31.woff2",
@@ -1194,7 +1227,7 @@
   "file": "bodies/go.vow.app/_nuxt_fa-light-300.DSvnV_31.woff2"
  },
  {
-  "id": 640,
+  "id": 643,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/fa-regular-400.BOgqvwHK.woff2",
@@ -1205,7 +1238,18 @@
   "file": "bodies/go.vow.app/_nuxt_fa-regular-400.BOgqvwHK.woff2"
  },
  {
-  "id": 641,
+  "id": 644,
+  "method": "GET",
+  "host": "go.vow.app",
+  "path": "/_nuxt/fa-regular-400.DHy3G09d.ttf",
+  "query": "",
+  "status": 200,
+  "contentType": "font/ttf",
+  "cookies": [],
+  "file": "bodies/go.vow.app/_nuxt_fa-regular-400.DHy3G09d.ttf"
+ },
+ {
+  "id": 645,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/fa-solid-900.BoIGJYu2.woff2",
@@ -1216,7 +1260,29 @@
   "file": "bodies/go.vow.app/_nuxt_fa-solid-900.BoIGJYu2.woff2"
  },
  {
-  "id": 642,
+  "id": 646,
+  "method": "GET",
+  "host": "go.vow.app",
+  "path": "/_nuxt/fa-solid-900.DOfUg0e9.ttf",
+  "query": "",
+  "status": 200,
+  "contentType": "font/ttf",
+  "cookies": [],
+  "file": "bodies/go.vow.app/_nuxt_fa-solid-900.DOfUg0e9.ttf"
+ },
+ {
+  "id": 647,
+  "method": "GET",
+  "host": "go.vow.app",
+  "path": "/_nuxt/fa-thin-100.CHro5uGz.ttf",
+  "query": "",
+  "status": 200,
+  "contentType": "font/ttf",
+  "cookies": [],
+  "file": "bodies/go.vow.app/_nuxt_fa-thin-100.CHro5uGz.ttf"
+ },
+ {
+  "id": 648,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/fa-thin-100.DinVcC42.woff2",
@@ -1227,7 +1293,7 @@
   "file": "bodies/go.vow.app/_nuxt_fa-thin-100.DinVcC42.woff2"
  },
  {
-  "id": 643,
+  "id": 649,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/fa-v4compatibility.BM8kBeXM.woff2",
@@ -1238,7 +1304,18 @@
   "file": "bodies/go.vow.app/_nuxt_fa-v4compatibility.BM8kBeXM.woff2"
  },
  {
-  "id": 644,
+  "id": 650,
+  "method": "GET",
+  "host": "go.vow.app",
+  "path": "/_nuxt/fa-v4compatibility.vdIG3YMT.ttf",
+  "query": "",
+  "status": 200,
+  "contentType": "font/ttf",
+  "cookies": [],
+  "file": "bodies/go.vow.app/_nuxt_fa-v4compatibility.vdIG3YMT.ttf"
+ },
+ {
+  "id": 651,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/gSrWuY9Q.js",
@@ -1249,7 +1326,7 @@
   "file": "bodies/go.vow.app/_nuxt_gSrWuY9Q.js"
  },
  {
-  "id": 645,
+  "id": 652,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/HLeCjHBm.js",
@@ -1260,7 +1337,7 @@
   "file": "bodies/go.vow.app/_nuxt_HLeCjHBm.js"
  },
  {
-  "id": 646,
+  "id": 653,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/iCoOWYOZ.js",
@@ -1271,7 +1348,7 @@
   "file": "bodies/go.vow.app/_nuxt_iCoOWYOZ.js"
  },
  {
-  "id": 647,
+  "id": 654,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/index.BJGWmqoV.css",
@@ -1282,7 +1359,7 @@
   "file": "bodies/go.vow.app/_nuxt_index.BJGWmqoV.css"
  },
  {
-  "id": 648,
+  "id": 655,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/j_tLo2lv.js",
@@ -1293,7 +1370,7 @@
   "file": "bodies/go.vow.app/_nuxt_j_tLo2lv.js"
  },
  {
-  "id": 649,
+  "id": 656,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/kNfnwj_b.js",
@@ -1304,7 +1381,7 @@
   "file": "bodies/go.vow.app/_nuxt_kNfnwj_b.js"
  },
  {
-  "id": 650,
+  "id": 657,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/loader.D8JnTJPS.css",
@@ -1315,7 +1392,7 @@
   "file": "bodies/go.vow.app/_nuxt_loader.D8JnTJPS.css"
  },
  {
-  "id": 651,
+  "id": 658,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/lwqRJPkH.js",
@@ -1326,7 +1403,7 @@
   "file": "bodies/go.vow.app/_nuxt_lwqRJPkH.js"
  },
  {
-  "id": 652,
+  "id": 659,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/Mh3XC6E_.js",
@@ -1337,7 +1414,7 @@
   "file": "bodies/go.vow.app/_nuxt_Mh3XC6E_.js"
  },
  {
-  "id": 653,
+  "id": 660,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/PDifMX3y.js",
@@ -1348,7 +1425,7 @@
   "file": "bodies/go.vow.app/_nuxt_PDifMX3y.js"
  },
  {
-  "id": 654,
+  "id": 661,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/rLqv6dzm.js",
@@ -1359,7 +1436,7 @@
   "file": "bodies/go.vow.app/_nuxt_rLqv6dzm.js"
  },
  {
-  "id": 655,
+  "id": 662,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/Snackbar.D-YOZCg9.css",
@@ -1370,7 +1447,7 @@
   "file": "bodies/go.vow.app/_nuxt_Snackbar.D-YOZCg9.css"
  },
  {
-  "id": 656,
+  "id": 663,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/TicketCarousel.DIUn6SjV.css",
@@ -1381,7 +1458,7 @@
   "file": "bodies/go.vow.app/_nuxt_TicketCarousel.DIUn6SjV.css"
  },
  {
-  "id": 657,
+  "id": 664,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/uIlbCDmY.js",
@@ -1392,7 +1469,7 @@
   "file": "bodies/go.vow.app/_nuxt_uIlbCDmY.js"
  },
  {
-  "id": 658,
+  "id": 665,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/uXKSGqbr.js",
@@ -1403,7 +1480,7 @@
   "file": "bodies/go.vow.app/_nuxt_uXKSGqbr.js"
  },
  {
-  "id": 659,
+  "id": 666,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/VAvatar.C2OagYKs.css",
@@ -1414,7 +1491,7 @@
   "file": "bodies/go.vow.app/_nuxt_VAvatar.C2OagYKs.css"
  },
  {
-  "id": 660,
+  "id": 667,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/VBottomSheet.DEKGyUqe.css",
@@ -1425,7 +1502,7 @@
   "file": "bodies/go.vow.app/_nuxt_VBottomSheet.DEKGyUqe.css"
  },
  {
-  "id": 661,
+  "id": 668,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/VBtn.DC9Ls1rJ.css",
@@ -1436,7 +1513,7 @@
   "file": "bodies/go.vow.app/_nuxt_VBtn.DC9Ls1rJ.css"
  },
  {
-  "id": 662,
+  "id": 669,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/VCard.8Js4-u2y.css",
@@ -1447,7 +1524,7 @@
   "file": "bodies/go.vow.app/_nuxt_VCard.8Js4-u2y.css"
  },
  {
-  "id": 663,
+  "id": 670,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/VDialog.Dk_v9Av4.css",
@@ -1458,7 +1535,7 @@
   "file": "bodies/go.vow.app/_nuxt_VDialog.Dk_v9Av4.css"
  },
  {
-  "id": 664,
+  "id": 671,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/VDivider.CRhg1j9w.css",
@@ -1469,7 +1546,7 @@
   "file": "bodies/go.vow.app/_nuxt_VDivider.CRhg1j9w.css"
  },
  {
-  "id": 665,
+  "id": 672,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/VGrid.D0S0a0cH.css",
@@ -1480,7 +1557,7 @@
   "file": "bodies/go.vow.app/_nuxt_VGrid.D0S0a0cH.css"
  },
  {
-  "id": 666,
+  "id": 673,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/VIcon.CPAKs93C.css",
@@ -1491,7 +1568,7 @@
   "file": "bodies/go.vow.app/_nuxt_VIcon.CPAKs93C.css"
  },
  {
-  "id": 667,
+  "id": 674,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/VImg.3DQfrNoh.css",
@@ -1502,7 +1579,7 @@
   "file": "bodies/go.vow.app/_nuxt_VImg.3DQfrNoh.css"
  },
  {
-  "id": 668,
+  "id": 675,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/VMain.DQMaTftP.css",
@@ -1513,7 +1590,7 @@
   "file": "bodies/go.vow.app/_nuxt_VMain.DQMaTftP.css"
  },
  {
-  "id": 669,
+  "id": 676,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/VOverlay.eN0w3mU7.css",
@@ -1524,7 +1601,7 @@
   "file": "bodies/go.vow.app/_nuxt_VOverlay.eN0w3mU7.css"
  },
  {
-  "id": 670,
+  "id": 677,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/VProgressCircular.B7BJyyRI.css",
@@ -1535,7 +1612,7 @@
   "file": "bodies/go.vow.app/_nuxt_VProgressCircular.B7BJyyRI.css"
  },
  {
-  "id": 671,
+  "id": 678,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/VSheet.BOaw1GDg.css",
@@ -1546,7 +1623,7 @@
   "file": "bodies/go.vow.app/_nuxt_VSheet.BOaw1GDg.css"
  },
  {
-  "id": 672,
+  "id": 679,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/VTextField.9Uca91wl.css",
@@ -1557,7 +1634,7 @@
   "file": "bodies/go.vow.app/_nuxt_VTextField.9Uca91wl.css"
  },
  {
-  "id": 673,
+  "id": 680,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/wDl-YXi5.js",
@@ -1568,7 +1645,7 @@
   "file": "bodies/go.vow.app/_nuxt_wDl-YXi5.js"
  },
  {
-  "id": 674,
+  "id": 681,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/XJAthGHJ.js",
@@ -1579,7 +1656,7 @@
   "file": "bodies/go.vow.app/_nuxt_XJAthGHJ.js"
  },
  {
-  "id": 675,
+  "id": 682,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/Y9Ab089m.js",
@@ -1590,7 +1667,7 @@
   "file": "bodies/go.vow.app/_nuxt_Y9Ab089m.js"
  },
  {
-  "id": 676,
+  "id": 683,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/yGYBqD1g.js",
@@ -1601,7 +1678,7 @@
   "file": "bodies/go.vow.app/_nuxt_yGYBqD1g.js"
  },
  {
-  "id": 677,
+  "id": 684,
   "method": "GET",
   "host": "go.vow.app",
   "path": "/_nuxt/ZUwpsblE.js",
@@ -1612,58 +1689,58 @@
   "file": "bodies/go.vow.app/_nuxt_ZUwpsblE.js"
  },
  {
-  "id": 678,
+  "id": 685,
   "method": "GET",
   "host": "pro.vow.app",
-  "path": "/_nuxt/004ff99.js",
+  "path": "/_nuxt/1f2b41a.js",
   "query": "",
   "status": 200,
   "contentType": "application/javascript; charset=UTF-8",
   "cookies": [],
-  "file": "bodies/pro.vow.app/_nuxt_004ff99.js"
+  "file": "bodies/pro.vow.app/_nuxt_1f2b41a.js"
  },
  {
-  "id": 679,
+  "id": 686,
   "method": "GET",
   "host": "pro.vow.app",
-  "path": "/_nuxt/04ba08b.js",
+  "path": "/_nuxt/5ff452e.js",
   "query": "",
   "status": 200,
   "contentType": "application/javascript; charset=UTF-8",
   "cookies": [],
-  "file": "bodies/pro.vow.app/_nuxt_04ba08b.js"
+  "file": "bodies/pro.vow.app/_nuxt_5ff452e.js"
  },
  {
-  "id": 680,
+  "id": 687,
   "method": "GET",
   "host": "pro.vow.app",
-  "path": "/_nuxt/5f5482d.js",
+  "path": "/_nuxt/c3f1dec.js",
   "query": "",
   "status": 200,
   "contentType": "application/javascript; charset=UTF-8",
   "cookies": [],
-  "file": "bodies/pro.vow.app/_nuxt_5f5482d.js"
+  "file": "bodies/pro.vow.app/_nuxt_c3f1dec.js"
  },
  {
-  "id": 681,
+  "id": 688,
   "method": "GET",
   "host": "pro.vow.app",
-  "path": "/_nuxt/616624f.js",
+  "path": "/_nuxt/e8f1fff.js",
   "query": "",
   "status": 200,
   "contentType": "application/javascript; charset=UTF-8",
   "cookies": [],
-  "file": "bodies/pro.vow.app/_nuxt_616624f.js"
+  "file": "bodies/pro.vow.app/_nuxt_e8f1fff.js"
  },
  {
-  "id": 682,
+  "id": 689,
   "method": "GET",
   "host": "pro.vow.app",
-  "path": "/_nuxt/6359592.js",
+  "path": "/_nuxt/fd1cebe.js",
   "query": "",
   "status": 200,
   "contentType": "application/javascript; charset=UTF-8",
   "cookies": [],
-  "file": "bodies/pro.vow.app/_nuxt_6359592.js"
+  "file": "bodies/pro.vow.app/_nuxt_fd1cebe.js"
  }
 ]

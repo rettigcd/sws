@@ -1,5 +1,5 @@
 {
-  "TakenAt": "2026-12-03 13:45",
+  "TakenAt": "2026-12-08 17:33",
   "Source": "live",
   "Facts": {
     "API endpoints in the code": [
@@ -117,7 +117,7 @@
     ],
     "Builds": [
       "go.vow.app build 6ffdaf02-1b93-4adc-b513-afd3d84b7787 (built 2026-12-01 08:09)",
-      "pro.vow.app scripts 5f5482d.js 04ba08b.js 004ff99.js 616624f.js 6359592.js"
+      "pro.vow.app scripts e8f1fff.js fd1cebe.js 5ff452e.js 1f2b41a.js c3f1dec.js"
     ],
     "Calls the scripts copy (journey.load, journey.logInteraction, attendee.rsvp)": [
       "attendee.rsvp(this.event.uuid, {rsvp, plus_ones, me, journey, group_id, first_name, last_name, email, key})",
@@ -145,6 +145,7 @@
       "eventAdministrator.listForEvent(_)",
       "eventInventory.delete(_.event.event.uuid, _)",
       "eventInventory.list(_)",
+      "eventInventory.raiseCompQuantity(_.event.event.uuid, _, {by})",
       "eventInventory.reorder(_.event.event.uuid, {ids})",
       "eventInventory.store(_, data)",
       "eventInventory.update(_, _, data)",
