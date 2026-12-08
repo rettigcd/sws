@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SNL Standby (vow.app)
 // @namespace    https://github.com/rettigcd/sws
-// @version      1.2
+// @version      1.3
 // @description  Picks the Live Show or the Dress Rehearsal on the NBC SNL Standby page, fills in the vow.app registration form, sets the group size and submits.
 // @match        https://snlstandby.nbcuni.com/*
 // @match        https://pro.vow.app/public/nbc*
@@ -101,7 +101,7 @@
 		// The RSVP is sent once per tab and event (sessionStorage), so reloading the list page does not send it again. If there is no answer after
 		// DIRECT_RSVP_GIVE_UP_MS the request is cancelled and the normal process runs; the server may still have been processing it, so a duplicate is possible.
 		DIRECT_RSVP: true,
-		DIRECT_RSVP_GIVE_UP_MS: 15000,
+		DIRECT_RSVP_GIVE_UP_MS: 3000,       // an RSVP with no answer by then is unlikely to come back quickly at go-live, and waiting only delays the fallback
 
 		// ---- REQUEST LOG ----
 		// Every request the pages make (fetch and XMLHttpRequest: time stamps, headers, whole request and response bodies) and their other downloads (timings
