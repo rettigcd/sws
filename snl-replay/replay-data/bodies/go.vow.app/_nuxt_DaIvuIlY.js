@@ -1,1 +1,0 @@
-import{u as r,m as s,a as o}from"./BPgG3yOf.js";import{a4 as c,a5 as m,d as n}from"./9GSABP5Z.js";const p=m({opacity:[Number,String],...o(),...s()},"VCardText"),x=c()({name:"VCardText",props:p(),setup(a,t){let{slots:e}=t;return r(()=>n(a.tag,{class:["v-card-text",a.class],style:[{"--v-card-text-opacity":a.opacity},a.style]},e)),{}}});export{x as V};

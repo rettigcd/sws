@@ -1,5 +1,5 @@
 {
-  "TakenAt": "2026-12-08 17:33",
+  "TakenAt": "2026-12-10 07:19",
   "Source": "live",
   "Facts": {
     "API endpoints in the code": [
@@ -116,8 +116,8 @@
       "pro.vow.app query.v"
     ],
     "Builds": [
-      "go.vow.app build 6ffdaf02-1b93-4adc-b513-afd3d84b7787 (built 2026-12-01 08:09)",
-      "pro.vow.app scripts e8f1fff.js fd1cebe.js 5ff452e.js 1f2b41a.js c3f1dec.js"
+      "go.vow.app build 55e961e1-0af4-44cf-8877-afcb5e0eb88d (built 2026-12-10 06:53)",
+      "pro.vow.app scripts 265961b.js 61d0144.js 5ff452e.js 6d0e070.js ace8750.js"
     ],
     "Calls the scripts copy (journey.load, journey.logInteraction, attendee.rsvp)": [
       "attendee.rsvp(this.event.uuid, {rsvp, plus_ones, me, journey, group_id, first_name, last_name, email, key})",

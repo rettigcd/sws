@@ -1,0 +1,1 @@
+import{a5 as n,ay as o,a0 as s}from"./CT_5Q5ii.js";const l=n({elevation:{type:[Number,String],validator(e){const a=parseInt(e);return!isNaN(a)&&a>=0&&a<=24}}},"elevation");function r(e){return{elevationClasses:o(()=>{const t=s(e)?e.value:e.elevation;return t==null?[]:[`elevation-${t}`]})}}export{l as m,r as u};

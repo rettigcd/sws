@@ -1,0 +1,1 @@
+import{o as t,c as o,b as r,a as s,n as l}from"./CT_5Q5ii.js";const f={__name:"HeaderBack",props:{link:{type:String,default:"/"}},setup(n){return(e,a)=>(t(),o("button",{onClick:a[0]||(a[0]=i=>("navigateTo"in e?e.navigateTo:s(l))(n.link)),class:"mb-16 vow-button--icon"},[...a[1]||(a[1]=[r("i",{class:"fa-xl fa-regular fa-arrow-left"},null,-1)])]))}};export{f as _};

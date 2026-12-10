@@ -1,0 +1,1 @@
+import{l as t,bm as e,ag as s,ay as n}from"./CT_5Q5ii.js";function i(){const o=s(!1);return t(()=>{window.requestAnimationFrame(()=>{o.value=!0})}),{ssrBootStyles:n(()=>o.value?void 0:{transition:"none !important"}),isBooted:e(o)}}export{i as u};

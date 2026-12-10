@@ -1,0 +1,1 @@
+import{a5 as n,aa as r,ag as l,ay as u}from"./CT_5Q5ii.js";const c=n({eager:Boolean},"lazy");function y(e,o){const a=l(!1),s=u(()=>a.value||e.eager||o.value);r(o,()=>a.value=!0);function t(){e.eager||(a.value=!1)}return{isBooted:a,hasContent:s,onAfterLeave:t}}export{c as m,y as u};

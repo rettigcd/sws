@@ -1,0 +1,1 @@
+import{k as a,l as c,c as s,o as u}from"./CT_5Q5ii.js";import{u as n}from"./B8VlDExA.js";const p={__name:"logout",setup(l){a({title:"Log out"});const t=n(),e=()=>{t.logout().catch(o=>{console.log(o)})};return c(()=>{e()}),(o,r)=>(u(),s("div"))}};export{p as default};
