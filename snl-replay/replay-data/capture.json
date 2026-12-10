@@ -1,0 +1,33 @@
+{
+ "source": "vow_2026-12-10_08-34-51.log",
+ "captured_show": "Dress Rehearsal",
+ "shows": [
+  {
+   "name": "Dress Rehearsal",
+   "event": "6d932599-10f6-498e-a02a-058582ed07ea",
+   "journey": 1636,
+   "starts_at": "2026-12-12 20:00:00",
+   "ends_at": "2026-12-12 22:00:00"
+  },
+  {
+   "name": "Live Show",
+   "event": "e56349af-4aac-4136-8963-5dfb45fee191",
+   "journey": 1638,
+   "starts_at": "2026-12-12 23:30:00",
+   "ends_at": "2026-12-13 01:30:00"
+  }
+ ],
+ "step_ids": [
+  7160,
+  7161,
+  7162,
+  7163
+ ],
+ "action_ids": [
+  5525,
+  5526,
+  5527
+ ],
+ "rsvp_yes_action": 5526,
+ "template_attendee_id": "476450"
+}

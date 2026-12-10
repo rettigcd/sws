@@ -5,11 +5,12 @@
 // when the real servers are not available. Spec: docs/capture-specific-spa-replay-spec.md. The .saz is NOT needed at run time:
 // extract_saz_replay.py (in this folder) turned it into replay-data/ (index.json + bodies/). Then update_replay_from_fetched.py replaced the
 // pages and their scripts / styles / fonts with what the real servers served on 2026-12-03 (go.vow.app build 6ffdaf02 of 2026-12-01, the one that
-// sends the access key; fetched by hand into saz/vow/snl_dec_03/fetched/). And update_replay_answers_from_log.py replaced the API answers with the
-// real ones of 2026-12-03 (the Live Show), from the request log of a SnlStandby.user.js run that registered that day (name, email, pass codes and
-// registration references scrubbed). What that log does not have is still from October: the "event is full" 422 (moved onto the 2026-12-03 show),
-// and the images. The open show list is made from that day's coming-soon one (status "open" plus register_url).
-// So below, "captured" means the 2026-12-03 data where it says nothing else, even where the text still names an October capture as the source.
+// sends the access key; fetched by hand into saz/vow/snl_dec_03/fetched/; VowProbe.cs --accept puts in each new build since). And
+// update_replay_answers_from_log.py replaced the API answers with real ones from the log of a registration (2026-12-10: the Dress Rehearsal, from
+// the VowTickets.cs --mode=full log saz/vow/snl_dec_10/vow_2026-12-10_08-34-51.log; name, email, pass codes, registration references and access keys
+// scrubbed), and wrote replay-data/capture.json with the shows and ids that go with them. The registered show is the CAPTURED show; the other
+// show is made from it. What a log does not have is still from October: the "event is full" 422 (moved onto the captured show), and the images.
+// So below, "captured" means that data where it says nothing else, even where the text still names an October capture or the Live Show as the source.
 //
 // Log:  everything printed is also written to replay_<date>_<time>.log in the current folder (git-ignored; with dotnet run that is the snl-replay/ folder), with timestamps, the bodies of
 //       PUT/POST requests, and the Host/Referer of unmatched requests, for later analysis. Search it for "UNMATCHED" and "SYNTHESIZED".
@@ -176,16 +177,19 @@ string logPath = Path.Combine(Directory.GetCurrentDirectory(), $"replay_{DateTim
 Console.LogPath = logPath;
 Console.TimeStamp = true;
 
-// The two shows as on 2026-12-03 (the week of 2026-12-05). Every start, and every call of /__replay/open-in/N, gives each show a NEW random event id (guid) and
+// replay-data/capture.json: what goes with the captured answers, written by update_replay_answers_from_log.py from the log it took them from: the
+// two shows (name, event id, journey id, start and end as the journey's JSON writes them), which show registered (the CAPTURED show: its answers
+// are served as they are, the other show gets a copy, see below), the journey's step and action ids, the rsvp_yes action, and the attendee id in
+// the success templates.
+var capture = JsonNode.Parse(File.ReadAllText(Path.Combine(dataDir, "capture.json")))!;
+DateTime JourneyTime(JsonNode? s) => DateTime.ParseExact(s!.GetValue<string>(), "yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+// Every start, and every call of /__replay/open-in/N, gives each show a NEW random event id (guid) and
 // journey id (1000 to 4000), so a script can not rely on ids that are fixed between runs. They are swapped in below, in the request paths and in the text bodies, in exactly
 // these forms: the event guid, journeys/ID (also JSON-escaped journeys\/ID), "journey_id":ID and "journey":{"id":ID. Other numbers that happen
 // to equal a journey id (step and action ids etc.) are not touched.
-var shows = new[] {
-	// start times as in the show list ("2026-12-05T20:00:00Z" and "2026-12-05T23:30:00Z"); the Live Show's end is as in its journey,
-	// the Dress Rehearsal's (its journey was never seen) is the same length after its start
-	new Show("Dress Rehearsal", "9becd4d4-c41e-45f9-8b6e-ff188ea52628", 1594, new DateTime(2026, 12, 5, 20, 0, 0), new DateTime(2026, 12, 5, 20, 29, 0)),
-	new Show("Live Show", "c577647a-e721-427c-b76d-e35ce8be1ab6", 1596, new DateTime(2026, 12, 5, 23, 30, 0), new DateTime(2026, 12, 5, 23, 59, 0)),
-};
+var shows = capture["shows"]!.AsArray().Select(s => new Show(s!["name"]!.GetValue<string>(), s["event"]!.GetValue<string>(), s["journey"]!.GetValue<int>(),
+	JourneyTime(s["starts_at"]), JourneyTime(s["ends_at"]))).ToArray();
+var capturedShow = shows.Single(s => s.Name == capture["captured_show"]!.GetValue<string>());
 string ReplaceIds(string text, Show from, string toEventId, int toJourneyId) =>
 	text.Replace(from.EventId, toEventId)
 		.Replace($"journeys/{from.JourneyId}", $"journeys/{toJourneyId}")
@@ -196,13 +200,16 @@ string Renumber(string text) {
 	foreach (var show in shows) text = ReplaceIds(text, show, show.NewEventId, show.NewJourneyId);
 	return text;
 }
-// Journey step / action ids as on 2026-12-03 (the Live Show's journey; the Dress Rehearsal gets a copy of it): Landing Page, RSVP, RSVP Yes
-// Confirmation, Closed; actions to, rsvp_yes, condition (the same shape as October's 6280-6283 / 4875-4877).
-int[] CapturedStepIds = { 7011, 7012, 7013, 7014 }, CapturedActionIds = { 5416, 5417, 5418 };
-const int RsvpYesAction = 5417;   // captured id of the rsvp_yes action (the one that leads to the Confirmation step)
+// The captured journey's step / action ids (the other show gets a copy of it). So far always Landing Page, RSVP, RSVP Yes Confirmation, Closed;
+// actions to, rsvp_yes, condition.
+int[] CapturedStepIds = capture["step_ids"]!.AsArray().Select(n => n!.GetValue<int>()).ToArray();
+int[] CapturedActionIds = capture["action_ids"]!.AsArray().Select(n => n!.GetValue<int>()).ToArray();
+int RsvpYesAction = capture["rsvp_yes_action"]!.GetValue<int>();   // captured id of the rsvp_yes action (the one that leads to the Confirmation step)
 // The answers' placeholder for the real access key (in the journey's step links, ?key=...&attendee=); filled with each show's key.
 const string KeyPlaceholder = "__REPLAY_KEY__";
-const string TemplateAttendeeId = "470745", TemplateReference = "TESTREFAAAA";   // the primary attendee's id and (scrubbed) reference in the templates
+// the primary attendee's id and (scrubbed) reference in the templates
+string TemplateAttendeeId = capture["template_attendee_id"]!.GetValue<string>();
+const string TemplateReference = "TESTREFAAAA";
 
 // The id this show uses for a captured step / action id; made up the first time it is asked for.
 int Issue(Show show, int capturedId) {
@@ -246,11 +253,9 @@ foreach (var c in captured) {
 	c.Body = Encoding.UTF8.GetBytes(text);
 }
 
-var dress = shows[0];
-var live = shows[1];
-// The text that is specific to a show, turned from the captured show's (the Live Show) into `to`'s: "Live Show" / "LIVE SHOW" become "Dress Rehearsal" /
-// "DRESS REHEARSAL", and the start time (taken from the captured show list) and the end time (kept the same length after it) move to the new show's.
-// Nothing else is known to differ, so nothing else is changed (the arrival-time options and event code are still the Live Show's).
+// The text that is specific to a show, turned from the captured show's into `to`'s: e.g. "Live Show" / "LIVE SHOW" become "Dress Rehearsal" /
+// "DRESS REHEARSAL", and the start and end times move to the other show's (see capture.json: the other show's end is the same length after its start).
+// Nothing else is known to differ, so nothing else is changed (the arrival-time options and event code stay the captured show's).
 string ShowSpecific(string text, Show from, Show to) => from == to ? text : text
 	.Replace(from.Name, to.Name).Replace(from.Name.ToUpperInvariant(), to.Name.ToUpperInvariant())
 	.Replace($"\"starts_at\":\"{from.Start:yyyy-MM-dd HH:mm:ss}\"", $"\"starts_at\":\"{to.Start:yyyy-MM-dd HH:mm:ss}\"")
@@ -258,14 +263,15 @@ string ShowSpecific(string text, Show from, Show to) => from == to ? text : text
 	.Replace($"\"start_date_formatted\":\"{from.Start:MMMM dd, yyyy}\"", $"\"start_date_formatted\":\"{to.Start:MMMM dd, yyyy}\"")
 	.Replace($"\"start_time_formatted\":\"{from.Start:h:mmtt}\"", $"\"start_time_formatted\":\"{to.Start:h:mmtt}\"");
 
-// Only the Live Show's registration side was captured (page, load-for-visitor, log-interaction, rsvp, and the success templates below). The Dress
-// Rehearsal gets a copy of all of it, with the Dress Rehearsal's ids and its own show-specific text (ShowSpecific).
-foreach (var c in captured.Where(c => c.Path.Contains(live.EventId)).ToList()) {
-	var copy = c.Copy();
-	copy.Path = ReplaceIds(c.Path, live, dress.EventId, dress.JourneyId);
-	if (IsText(c)) copy.Body = Encoding.UTF8.GetBytes(ShowSpecific(ReplaceIds(Encoding.UTF8.GetString(c.Body), live, dress.EventId, dress.JourneyId), live, dress));
-	captured.Add(copy);
-}
+// Only the captured show's registration side was captured (page, load-for-visitor, log-interaction, rsvp, and the success templates below). The other
+// show gets a copy of all of it, with its own ids and its own show-specific text (ShowSpecific).
+foreach (var other in shows.Where(s => s != capturedShow))
+	foreach (var c in captured.Where(c => c.Path.Contains(capturedShow.EventId)).ToList()) {
+		var copy = c.Copy();
+		copy.Path = ReplaceIds(c.Path, capturedShow, other.EventId, other.JourneyId);
+		if (IsText(c)) copy.Body = Encoding.UTF8.GetBytes(ShowSpecific(ReplaceIds(Encoding.UTF8.GetString(c.Body), capturedShow, other.EventId, other.JourneyId), capturedShow, other));
+		captured.Add(copy);
+	}
 
 // "captured" now holds the data with the CAPTURED ids. BuildSnapshot makes the data the server answers from, with new random ids (see above).
 var buildLock = new object();
@@ -377,8 +383,7 @@ void CheckFields(CallShape shape, IEnumerable<string> sent, string what) {
 static IEnumerable<string> QueryNames(string query) =>
 	query.Split('&', StringSplitOptions.RemoveEmptyEntries).Select(p => Uri.UnescapeDataString(p.Split('=')[0]));
 
-// The captured successful RSVP (see the header) is the Live Show's. Its text has the captured event uuid and journey id, which MakeRegistration swaps.
-var capturedShow = live;
+// The captured successful RSVP (see the header) is the captured show's. Its text has the captured event uuid and journey id, which MakeRegistration swaps.
 string TemplateText(string role) => Encoding.UTF8.GetString(captured.Single(c => c.Role == role).Body);
 
 string RandomText(int length, string alphabet) => new string(Enumerable.Range(0, length).Select(_ => alphabet[Random.Shared.Next(alphabet.Length)]).ToArray());
