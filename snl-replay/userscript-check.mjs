@@ -3,7 +3,9 @@
 // (GET /__replay/checks): there must be none. The userscript's own calls (its direct RSVP and the calls after it) are checked by the same table as
 // the page's, so a note means the userscript sends something the page does not (or leaves out something it does): fix the userscript.
 // Run browser-check.mjs first: if the table itself does not match the page, its notes come first.
-// The "If the confirmation email does not arrive, click here" button (after a direct RSVP) is clicked, so that call is checked too.
+// After a direct RSVP the userscript must send both follow-up calls by itself (load-for-visitor with the attendee, then the log-interaction that
+// makes vow.app send the confirmation email): if it does not say it did within 60 s, the check fails (the replay's calls are slow on purpose, and
+// with --failures the first ones fail, so the userscript's retries are needed).
 //
 // Setup, once:  cd snl-replay && npm install          (playwright-core only; it uses the Chrome installed on this computer)
 // Run:          dotnet run snl-replay/SnlReplay.cs -- --port 45244          (in another window; not with --failures)
@@ -40,8 +42,16 @@ try {
 	await context.addInitScript({ content: source });
 	const page = await context.newPage();
 	page.on('pageerror', (e) => log(`page error: ${e.message.slice(0, 200)}`));
-	// the userscript's own log lines about its direct RSVP, so the report shows which way it registered
-	page.on('console', (m) => { const t = m.text(); if (/^\[SNL auto\].*direct RSVP/.test(t)) log(`userscript: ${t.slice(11, 260)}`); });
+	// the userscript's own log lines about its direct RSVP, so the report shows which way it registered (and whether the follow-ups were sent)
+	let directRsvp = false, followUpDone = false, followUpFailed = '';
+	page.on('console', (m) => {
+		const t = m.text();
+		if (!/^\[SNL auto\].*direct RSVP/.test(t)) return;
+		log(`userscript: ${t.slice(11, 260)}`);
+		if (/direct RSVP follow-up 1 done/.test(t)) directRsvp = true;
+		if (/direct RSVP follow-up 2 done/.test(t)) followUpDone = true;
+		if (/direct RSVP follow-up failed/.test(t)) followUpFailed = t.slice(11, 260);
+	});
 	log(`userscript ${userscript}; opening ${base}/ (it opens the show in ${openIn} s)`);
 	await page.goto(base + '/');
 
@@ -63,14 +73,16 @@ try {
 		else await sleep(500);
 	}
 
-	// after a direct RSVP: the follow-up button sends the log-interaction (the page would send it by itself)
-	let buttonFrame = null;
-	for (let i = 0; i < 20 && !buttonFrame; i++) {
-		for (const frame of framesOf(context)) if (await frame.$('#snl-followup-button').catch(() => null)) { buttonFrame = frame; break; }
-		if (!buttonFrame) await sleep(250);
+	// after a direct RSVP: both follow-up calls, sent by the userscript itself (through the registration page, the page sends them)
+	const viaPage = framesOf(context).some((f) => /\/event\/[^/]+\/journeys\/\d+/.test(f.url()));
+	if (viaPage) log('it registered through the registration page, which sends the follow-up calls itself');
+	else {
+		for (let i = 0; i < 240 && !followUpDone && !followUpFailed; i++) await sleep(250);
+		if (followUpFailed) throw new Error(`the follow-up calls after the direct RSVP failed: ${followUpFailed}`);
+		if (!followUpDone) throw new Error(`direct RSVP: the log-interaction (the call that makes vow.app send the email) was not sent within 60 s` +
+			(directRsvp ? '' : ' (follow-up 1, load-for-visitor, did not finish either)'));
+		log('direct RSVP: both follow-up calls sent (load-for-visitor, log-interaction)');
 	}
-	if (buttonFrame) { await buttonFrame.click('#snl-followup-button'); log('clicked the follow-up button (log-interaction)'); }
-	else log('no follow-up button (it registered through the registration page, which sends that call itself)');
 	await sleep(2500);   // the last answers
 	exitCode = 0;
 } catch (e) {

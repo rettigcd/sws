@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SNL Standby (vow.app)
 // @namespace    https://github.com/rettigcd/sws
-// @version      1.3
+// @version      1.4
 // @description  Picks the Live Show or the Dress Rehearsal on the NBC SNL Standby page, fills in the vow.app registration form, sets the group size and submits.
 // @match        https://snlstandby.nbcuni.com/*
 // @match        https://pro.vow.app/public/nbc*
@@ -801,21 +801,31 @@
 	// =====================================================================
 	// ==================  DIRECT RSVP (stage 1, see CONFIG.DIRECT_RSVP)  ==
 	// =====================================================================
-	/** A button at the bottom left of the page. One click calls onClick() and removes the button. (The banner ignores the mouse, so this is its own element.) */
-	function showFollowUpButton(onClick) {
-		const button = document.createElement('button');
-		button.id = 'snl-followup-button';
-		button.type = 'button';
-		button.textContent = 'If the confirmation email does not arrive, click here';
-		button.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:2147483647;padding:10px 14px;font:700 14px/1.3 sans-serif;color:#fff;background:#b26a00;border:2px solid #fff;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.45);cursor:pointer';
-		button.addEventListener('click', () => { button.remove(); onClick(); });
-		(document.body || document.documentElement).appendChild(button);
+	// The follow-up calls after a direct RSVP are tried again when there is no answer, or the answer is 429 or 5xx (busy at the go-live): up to
+	// FOLLOW_UP_TRIES times, FOLLOW_UP_RETRY_MS apart (under the request log's 1.5 s of quiet, so the retries are in the log too).
+	const FOLLOW_UP_TRIES = 4, FOLLOW_UP_RETRY_MS = 1000;
+
+	/** fetch() for a follow-up call, tried again as above. Returns the last answer (also a failed one); throws only if the last try got no answer. */
+	async function fetchFollowUp(url, options, label) {
+		for (let attempt = 1; ; attempt++) {
+			const labelled = { ...options, __snlLabel: attempt === 1 ? label : `${label}, try ${attempt}` };
+			try {
+				const response = await fetch(url, labelled);
+				if (response.ok || attempt >= FOLLOW_UP_TRIES || !(response.status === 429 || response.status >= 500)) return response;
+				log(`${label}: HTTP ${response.status}, trying again`);
+			} catch (e) {
+				if (attempt >= FOLLOW_UP_TRIES) throw e;
+				log(`${label}: no answer (${(e && e.message) || e}), trying again`);
+			}
+			await sleep(FOLLOW_UP_RETRY_MS);
+		}
 	}
 
-	/** After an accepted direct RSVP: the two calls the registration page makes next, because one of them is what makes vow.app send the confirmation email
-	 *  (the PUT alone does not). Same order as the page: (1) GET load-for-visitor?attendee=<id>, (2) POST log-interaction for the "YES" action
-	 *  (the journey's action with function "rsvp_yes": step_id = where it leads, action_id = its id; both are read from (1), they differ per journey).
-	 *  Best effort: the RSVP is already accepted, so a failure here is only logged and shown, never retried. */
+	/** After an accepted direct RSVP: the two calls the registration page makes next. The second is what makes vow.app send the confirmation email
+	 *  (2026-10-08: an RSVP without it got no email; sent later, the email came), so both are always sent, as the page sends them, in its order:
+	 *  (1) GET load-for-visitor?attendee=<id>, (2) POST log-interaction for the "YES" action (the journey's action with function "rsvp_yes":
+	 *  step_id = where it leads, action_id = its id; both are read from (1), they differ per journey).
+	 *  The RSVP is already accepted, so a failure here (after the retries of fetchFollowUp) is logged and shown, and nothing else is done. */
 	async function directRsvpFollowUp(event, journey, rsvpText, sessionMs, accessKey) {
 		const base = (isLocal ? '' : 'https://api.vow.app') + `/api/v2/events/${event.uuid}/journeys/${journey}`;
 		const headers = { accept: 'application/json' };
@@ -824,29 +834,23 @@
 			const primary = created.find((a) => a.is_primary) || created[0];
 			if (!primary || !primary.id) throw new Error('no attendee id in the RSVP answer');
 			const keyParam = accessKey ? `&key=${encodeURIComponent(accessKey)}` : '';   // as the page sends it: ?attendee=N&key=K
-			const load = await fetch(`${base}/load-for-visitor?attendee=${primary.id}${keyParam}`, { headers, credentials: 'omit', __snlLabel: 'direct RSVP follow-up 1: load-for-visitor (script)' });
+			const load = await fetchFollowUp(`${base}/load-for-visitor?attendee=${primary.id}${keyParam}`, { headers, credentials: 'omit' },
+				'direct RSVP follow-up 1: load-for-visitor (script)');
 			if (!load.ok) throw new Error(`load-for-visitor HTTP ${load.status}`);
 			const data = await load.json();
 			const actions = (data.journey && data.journey.actions) || data.actions || [];
 			const yes = actions.find((a) => a.function === 'rsvp_yes');
 			if (!yes) throw new Error('no "rsvp_yes" action in the journey');
-			log(`direct RSVP follow-up 1 done (attendee ${primary.id}); the log-interaction POST (step ${yes.to}, action ${yes.id}) waits for the button`);
-			// TEMPORARY, to find out which of the two calls triggers the email: the POST is not sent by itself. A button sends it when the user chooses.
-			showFollowUpButton(async () => {
-				try {
-					const logged = await fetch(`${base}/log-interaction`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, credentials: 'omit',
-						body: JSON.stringify({ attendee_id: primary.id, step_id: yes.to, action_id: yes.id, session: sessionMs, ...(accessKey ? { key: accessKey } : {}) }),
-						__snlLabel: 'direct RSVP follow-up 2: log-interaction (script, button)' });
-					if (!logged.ok) throw new Error(`log-interaction HTTP ${logged.status}`);
-					log('direct RSVP follow-up 2 (log-interaction) sent by button');
-				} catch (e) {
-					log('direct RSVP follow-up 2 failed', e);
-					banner('The log-interaction call failed (' + ((e && e.message) || e) + ').', 'warn');
-				}
-			});
+			log(`direct RSVP follow-up 1 done (attendee ${primary.id}); sending the log-interaction (step ${yes.to}, action ${yes.id})`);
+			const logged = await fetchFollowUp(`${base}/log-interaction`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, credentials: 'omit',
+				body: JSON.stringify({ attendee_id: primary.id, step_id: yes.to, action_id: yes.id, session: sessionMs, ...(accessKey ? { key: accessKey } : {}) }) },
+				'direct RSVP follow-up 2: log-interaction (script)');
+			if (!logged.ok) throw new Error(`log-interaction HTTP ${logged.status}`);
+			log('direct RSVP follow-up 2 done (log-interaction sent): the confirmation email should follow');
 		} catch (e) {
 			log('direct RSVP follow-up failed', e);
-			banner('The RSVP was accepted, but the follow-up calls that trigger the email failed (' + ((e && e.message) || e) + '). Check your email; if none arrives, open the pass link from the confirmation.', 'warn');
+			banner('The RSVP was accepted, but the follow-up calls that make vow.app send the confirmation email failed (' + ((e && e.message) || e) +
+				'). You ARE registered. If no email arrives, the request log in your downloads (snl_<date>_<time>.log) has the RSVP answer, with your pass link (pass_public_link).', 'warn');
 		}
 	}
 
