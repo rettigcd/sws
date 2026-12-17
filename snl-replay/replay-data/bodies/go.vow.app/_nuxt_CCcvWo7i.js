@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{$t as e,H as t,J as n,Mt as r,Nt as i,S as a,en as o,jt as s,rn as c}from"./DjbFuHng.js";o(),i();var l=a({transition:{type:null,default:`fade-transition`,validator:e=>e!==!0}},`transition`),u=(i,a)=>{let{slots:o}=a,{transition:l,disabled:u,group:d,target:f,...p}=i,{component:m=d?r:s,...h}=t(l)?l:{},g;return g=t(l)?c(h,n({disabled:u,group:d,target:f}),p):c({name:u||!l?``:l},p),e(m,g,o)};export{l as n,u as t};

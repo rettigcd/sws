@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Cn as e,S as t,Wt as n,en as r,wn as i,x as a}from"./DjbFuHng.js";r(),e();var o=t({rounded:{type:[Boolean,Number,String],default:void 0},tile:Boolean},`rounded`);function s(e){let t=arguments.length>1&&arguments[1]!==void 0?arguments[1]:a();return{roundedClasses:n(()=>{let n=i(e)?e.value:e.rounded,r=!i(e)&&e.tile,a=[];if(r||n===!1)a.push(`rounded-0`);else if(n===!0||n===``)a.push(`${t}--rounded`);else if(typeof n==`string`||n===0)for(let e of String(n).split(` `))a.push(`rounded-${e}`);return a})}}export{s as n,o as t};

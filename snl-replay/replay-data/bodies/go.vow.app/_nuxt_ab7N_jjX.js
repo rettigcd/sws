@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import"./wJux1Bt7.js";import{Gt as e,Jt as t,Qt as n,en as r,ln as i,vt as a,wt as o}from"./DjbFuHng.js";import{t as s}from"./L-63ERJH.js";import{t as c}from"./C3jE8kSI.js";r();var l={__name:`forgot-password`,setup(r){a({title:`Reset Password`});let l=async()=>{await o(`/auth/send-reset-link`)},u=async()=>{await o(`/auth/login`)};return(r,a)=>(i(),t(`div`,null,[n(s),a[0]||(a[0]=e(`div`,{class:`mb-6 vow-header`},`Forgot Password`,-1)),n(c,{onReset:l,onLogin:u})]))}};export{l as default};

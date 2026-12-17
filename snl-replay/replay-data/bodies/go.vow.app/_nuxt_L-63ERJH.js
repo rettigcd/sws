@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Cn as e,Fn as t,Gt as n,Jt as r,en as i,ln as a,wt as o}from"./DjbFuHng.js";e(),i();var s={__name:`HeaderBack`,props:{link:{type:String,default:`/`}},setup(e){return(i,s)=>(a(),r(`button`,{onClick:s[0]||(s[0]=n=>(`navigateTo`in i?i.navigateTo:t(o))(e.link)),class:`mb-16 vow-button--icon`},[...s[1]||(s[1]=[n(`i`,{class:`fa-xl fa-regular fa-arrow-left`},null,-1)])]))}};export{s as t};

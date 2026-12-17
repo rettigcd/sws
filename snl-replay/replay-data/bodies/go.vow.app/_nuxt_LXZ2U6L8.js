@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Cn as e,Fn as t,Wt as n,en as r}from"./DjbFuHng.js";r(),e();function i(e){let r=n(()=>t(e));return{ticketType:n(()=>{var e;return(((e=r.value)==null||(e=e.ticket_variations)==null||(e=e[0])==null?void 0:e.type)??`access_pass`)==`access_pass`?`Access Pass`:`Digital Ticket`}),shortTicketType:n(()=>{var e;return(((e=r.value)==null||(e=e.ticket_variations)==null||(e=e[0])==null?void 0:e.type)??`access_pass`)==`access_pass`?`Pass`:`Ticket`})}}export{i as t};

@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{kt as e,xt as t}from"./DjbFuHng.js";var n=t(`feature`,{state:()=>({feature:null}),actions:{init(t,n){let{$api:r}=e();r.eventFeatures.show(t,n).then(e=>{this.feature=e.data})}}});export{n as t};

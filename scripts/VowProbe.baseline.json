@@ -1,5 +1,5 @@
 {
-  "TakenAt": "2026-12-10 07:19",
+  "TakenAt": "2026-12-17 03:14",
   "Source": "live",
   "Facts": {
     "API endpoints in the code": [
@@ -41,6 +41,7 @@
       "pro.vow.app GET /api/comms/communications/blank-email-template",
       "pro.vow.app GET /api/comms/events/",
       "pro.vow.app GET /api/v2/admin/events/",
+      "pro.vow.app GET /api/v2/admin/platform-settings",
       "pro.vow.app GET /api/v2/admin/whitelisted-domains",
       "pro.vow.app GET /api/v2/attendees/",
       "pro.vow.app GET /api/v2/events",
@@ -89,6 +90,8 @@
       "pro.vow.app PUT /api/comms/communications/",
       "pro.vow.app PUT /api/comms/events/",
       "pro.vow.app PUT /api/v2/activity-log/",
+      "pro.vow.app PUT /api/v2/admin/events/",
+      "pro.vow.app PUT /api/v2/admin/platform-settings",
       "pro.vow.app PUT /api/v2/events/",
       "pro.vow.app PUT /api/v2/events/attendees/",
       "pro.vow.app PUT /api/v2/events/host-group/",
@@ -111,13 +114,14 @@
       "go.vow.app query.redirect",
       "go.vow.app query.step",
       "go.vow.app query.token",
+      "go.vow.app query.trim",
       "go.vow.app query.uuid",
       "go.vow.app query.wl",
       "pro.vow.app query.v"
     ],
     "Builds": [
-      "go.vow.app build 55e961e1-0af4-44cf-8877-afcb5e0eb88d (built 2026-12-10 06:53)",
-      "pro.vow.app scripts 265961b.js 61d0144.js 5ff452e.js 6d0e070.js ace8750.js"
+      "go.vow.app build f25e8c1d-5eab-44a5-9a17-d7fdff1615b0 (built 2026-12-16 14:39)",
+      "pro.vow.app scripts fad05d1.js 572f934.js bee6ead.js cbf5e09.js f2674d4.js"
     ],
     "Calls the scripts copy (journey.load, journey.logInteraction, attendee.rsvp)": [
       "attendee.rsvp(this.event.uuid, {rsvp, plus_ones, me, journey, group_id, first_name, last_name, email, key})",
@@ -128,7 +132,7 @@
     "Other API calls": [
       "activityLog.list(_)",
       "attendee.listForEvent(_)",
-      "attendee.publicUpdateMultiple(this.event.uuid, {attendees, me, journey, group_id, key})",
+      "attendee.publicUpdateMultiple(this.event.uuid, {attendees, me, journey, step, group_id, key})",
       "attendeeTags.list(_)",
       "branding.get(_)",
       "canvasObject.list(_)",
@@ -159,7 +163,7 @@
       "transaction.connectStripe(_.event.event.uuid)",
       "transaction.disconnectStripe(_.event.event.uuid)",
       "transaction.list(_)",
-      "transaction.refund(_.event.event.uuid, _, _(_({kind:_},_.length?{items:_}:{}),{},{expected_refunded:_,retry_of:_},_?{re...)",
+      "transaction.refund(_.event.event.uuid, _, _(_(_({kind:_},_.length?{items:_}:{}),{},{expected_refunded:_,retry_of:_},_?{...)",
       "transaction.updateCheckout(_.event.event.uuid, data)",
       "transaction.updateSettings(_.event.event.uuid, data)",
       "transaction.updateStatus(_.event.event.uuid, _, {status, expected_status})"
@@ -188,6 +192,7 @@
       "go.vow.app page APP_OS=\u0022\u0022",
       "go.vow.app page APP_VERSION=\u0022\u0022",
       "go.vow.app page BASE_URL=\u0022https://go.vow.app\u0022",
+      "go.vow.app page GOOGLE_PLACES_API_KEY=\u0022AIza...(sha256 ec8f1b204c74)\u0022",
       "go.vow.app page IS_MOBILE=false",
       "go.vow.app page VUE_APP_PUSHER_APP_CLUSTER=\u0022us2\u0022",
       "go.vow.app page VUE_APP_PUSHER_APP_KEY=\u0022a7fadfa6cfe13872810f\u0022",

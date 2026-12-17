@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Tt as e,Wt as t,an as n,en as r,vt as i,wt as a}from"./DjbFuHng.js";import{t as o}from"./AiPUax9S.js";import{t as s}from"./BkJTVaPt.js";r();function c(){let r=e(),c=o(),l=s(),u=t(()=>c.event);return i(()=>{var e;return{title:(e=u.value)==null?void 0:e.name}}),n(async()=>{var e;((e=u.value)==null?void 0:e.uuid)!==r.params.uuid&&(l.setCurrentIndex(0),c.setOpenedUuid(r.params.uuid),u.value===void 0&&await a(`/events`))}),u}export{c as t};
