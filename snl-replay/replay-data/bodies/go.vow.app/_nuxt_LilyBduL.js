@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Jt as e,S as t,in as n,j as r}from"./BtixAagc.js";n();var i=t({height:[Number,String],maxHeight:[Number,String],maxWidth:[Number,String],minHeight:[Number,String],minWidth:[Number,String],width:[Number,String]},`dimension`);function a(t){return{dimensionStyles:e(()=>{let e={},n=r(t.height),i=r(t.maxHeight),a=r(t.maxWidth),o=r(t.minHeight),s=r(t.minWidth),c=r(t.width);return n!=null&&(e.height=n),i!=null&&(e.maxHeight=i),a!=null&&(e.maxWidth=a),o!=null&&(e.minHeight=o),s!=null&&(e.minWidth=s),c!=null&&(e.width=c),e})}}export{a as n,i as t};

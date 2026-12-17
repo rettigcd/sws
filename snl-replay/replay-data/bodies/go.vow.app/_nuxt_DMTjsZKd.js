@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Ft as e,H as t,It as n,J as r,Lt as i,S as a,in as o,rn as s,sn as c}from"./BtixAagc.js";o(),i();var l=a({transition:{type:null,default:`fade-transition`,validator:e=>e!==!0}},`transition`),u=(i,a)=>{let{slots:o}=a,{transition:l,disabled:u,group:d,target:f,...p}=i,{component:m=d?n:e,...h}=t(l)?l:{},g;return g=t(l)?c(h,r({disabled:u,group:d,target:f}),p):c({name:u||!l?``:l},p),s(m,g,o)};export{l as n,u as t};

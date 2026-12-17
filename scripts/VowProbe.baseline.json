@@ -1,5 +1,5 @@
 {
-  "TakenAt": "2026-12-17 03:14",
+  "TakenAt": "2026-12-17 09:43",
   "Source": "live",
   "Facts": {
     "API endpoints in the code": [
@@ -7,6 +7,7 @@
       "go.vow.app DELETE /api/v2/user/delete",
       "go.vow.app GET /api/v2/events/{}/journeys/{}/load-for-visitor",
       "go.vow.app GET /api/v2/pass/{}/{}",
+      "go.vow.app GET /api/v2/pass/{}/{}/wallet/apple",
       "go.vow.app GET /api/v2/user/events",
       "go.vow.app GET /api/v2/user/events/{}",
       "go.vow.app POST /api/auth/register",
@@ -116,12 +117,13 @@
       "go.vow.app query.token",
       "go.vow.app query.trim",
       "go.vow.app query.uuid",
+      "go.vow.app query.wallet_error",
       "go.vow.app query.wl",
       "pro.vow.app query.v"
     ],
     "Builds": [
-      "go.vow.app build f25e8c1d-5eab-44a5-9a17-d7fdff1615b0 (built 2026-12-16 14:39)",
-      "pro.vow.app scripts fad05d1.js 572f934.js bee6ead.js cbf5e09.js f2674d4.js"
+      "go.vow.app build 76813aaa-8e09-4a42-b253-729945921025 (built 2026-12-17 08:03)",
+      "pro.vow.app scripts ab262da.js 572f934.js bee6ead.js cbf5e09.js 93520ec.js"
     ],
     "Calls the scripts copy (journey.load, journey.logInteraction, attendee.rsvp)": [
       "attendee.rsvp(this.event.uuid, {rsvp, plus_ones, me, journey, group_id, first_name, last_name, email, key})",

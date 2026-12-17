@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Dn as e,Jt as t,On as n,S as r,in as i,x as a}from"./BtixAagc.js";i(),e();var o=r({rounded:{type:[Boolean,Number,String],default:void 0},tile:Boolean},`rounded`);function s(e){let r=arguments.length>1&&arguments[1]!==void 0?arguments[1]:a();return{roundedClasses:t(()=>{let t=n(e)?e.value:e.rounded,i=!n(e)&&e.tile,a=[];if(i||t===!1)a.push(`rounded-0`);else if(t===!0||t===``)a.push(`${r}--rounded`);else if(typeof t==`string`||t===0)for(let e of String(t).split(` `))a.push(`rounded-${e}`);return a})}}export{s as n,o as t};

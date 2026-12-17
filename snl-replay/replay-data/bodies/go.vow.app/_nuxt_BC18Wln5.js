@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{l as e}from"./D27E0gYw.js";import{Un as t,Wn as n,in as r,qn as i,rn as a,v as o}from"./BtixAagc.js";i(),r();function s(r){let i=arguments.length>1&&arguments[1]!==void 0?arguments[1]:`div`,s=arguments.length>2?arguments[2]:void 0;return o()({name:s??n(t(r.replace(/__/g,`-`))),props:{tag:{type:String,default:i},...e()},setup(e,t){let{slots:n}=t;return()=>{var t;return a(e.tag,{class:[r,e.class],style:e.style},(t=n.default)==null?void 0:t.call(n))}}})}export{s as t};

@@ -1,2 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{Gt as e,Jt as t,Qt as n,en as r,ln as i}from"./DjbFuHng.js";import{t as a}from"./CrGRucJn.js";r();var o={class:`text-center`},s={__name:`AuthResetLinkSent`,emits:[`login`],setup(r){return(r,s)=>(i(),t(`div`,o,[s[1]||(s[1]=e(`div`,{class:`mt-6 vow-text`},` If the email exists, a password reset link has been sent. `,-1)),n(a,{class:`mt-12`}),e(`button`,{class:`mt-16 vow-button--secondary`,onClick:s[0]||(s[0]=e=>r.$emit(`login`))},`Back to Sign In`)]))}};export{s as t};

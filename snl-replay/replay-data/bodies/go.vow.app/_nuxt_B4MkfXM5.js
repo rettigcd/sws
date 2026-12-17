@@ -1,2 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{S as e,Wt as t,en as n,j as r}from"./DjbFuHng.js";n();var i=e({height:[Number,String],maxHeight:[Number,String],maxWidth:[Number,String],minHeight:[Number,String],minWidth:[Number,String],width:[Number,String]},`dimension`);function a(e){return{dimensionStyles:t(()=>{let t={},n=r(e.height),i=r(e.maxHeight),a=r(e.maxWidth),o=r(e.minHeight),s=r(e.minWidth),c=r(e.width);return n!=null&&(t.height=n),i!=null&&(t.maxHeight=i),a!=null&&(t.maxWidth=a),o!=null&&(t.minHeight=o),s!=null&&(t.minWidth=s),c!=null&&(t.width=c),t})}}export{a as n,i as t};

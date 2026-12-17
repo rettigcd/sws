@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Dn as e,In as t,S as n,x as r}from"./BtixAagc.js";e();var i=[`static`,`relative`,`fixed`,`absolute`,`sticky`],a=n({position:{type:String,validator:e=>i.includes(e)}},`position`);function o(e){let n=arguments.length>1&&arguments[1]!==void 0?arguments[1]:r();return{positionClasses:t(()=>e.position?`${n}--${e.position}`:void 0)}}export{o as n,a as t};

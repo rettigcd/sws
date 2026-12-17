@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Dn as e,Ln as t,S as n,v as r,y as i}from"./BtixAagc.js";e();var a=n({defaults:Object,disabled:Boolean,reset:[Number,String],root:[Boolean,String],scoped:Boolean},`VDefaultsProvider`),o=r(!1)({name:`VDefaultsProvider`,props:a(),setup(e,n){let{slots:r}=n,{defaults:a,disabled:o,reset:s,root:c,scoped:l}=t(e);return i(a,{reset:s,root:c,scoped:l,disabled:o}),()=>{var e;return(e=r.default)==null?void 0:e.call(r)}}});export{o as t};

@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Jt as e,S as t,in as n,x as r}from"./BtixAagc.js";n();var i=t({border:[Boolean,Number,String]},`border`);function a(t){let n=arguments.length>1&&arguments[1]!==void 0?arguments[1]:r();return{borderClasses:e(()=>{let e=t.border;return e===!0||e===``?`${n}--border`:typeof e==`string`||e===0?String(e).split(` `).map(e=>`border-${e}`):[]})}}export{a as n,i as t};

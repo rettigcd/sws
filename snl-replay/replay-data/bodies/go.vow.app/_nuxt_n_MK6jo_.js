@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Dn as e,Jt as t,in as n,zn as r}from"./BtixAagc.js";n(),e();function i(e){let n=t(()=>r(e));return{ticketType:t(()=>{var e;return(((e=n.value)==null||(e=e.ticket_variations)==null||(e=e[0])==null?void 0:e.type)??`access_pass`)==`access_pass`?`Access Pass`:`Digital Ticket`}),shortTicketType:t(()=>{var e;return(((e=n.value)==null||(e=e.ticket_variations)==null||(e=e[0])==null?void 0:e.type)??`access_pass`)==`access_pass`?`Pass`:`Ticket`})}}export{i as t};

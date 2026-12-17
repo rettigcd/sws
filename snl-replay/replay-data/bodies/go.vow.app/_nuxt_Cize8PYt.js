@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Dn as e,In as t,Pn as n,S as r,Sn as i,in as a}from"./BtixAagc.js";e(),a();var o=r({eager:Boolean},`lazy`);function s(e,r){let a=n(!1),o=t(()=>a.value||e.eager||r.value);i(r,()=>a.value=!0);function s(){e.eager||(a.value=!1)}return{isBooted:a,hasContent:o,onAfterLeave:s}}export{s as n,o as t};

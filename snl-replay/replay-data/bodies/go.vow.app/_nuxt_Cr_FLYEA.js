@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{S as e,in as t,nn as n,or as r,qn as i,sr as a,v as o}from"./BtixAagc.js";import{a as s,c,l}from"./D27E0gYw.js";i(),t();var u=e({opacity:[Number,String],...l(),...s()},`VCardText`),d=o()({name:`VCardText`,props:u(),setup(e,t){let{slots:i}=t;return c(()=>n(e.tag,{class:r([`v-card-text`,e.class]),style:a([{"--v-card-text-opacity":e.opacity},e.style])},i)),{}}});export{d as t};

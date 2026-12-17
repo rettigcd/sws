@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Dn as e,In as t,Mn as n,Pn as r,dn as i,in as a}from"./BtixAagc.js";a(),e();function o(){let e=r(!1);return i(()=>{window.requestAnimationFrame(()=>{e.value=!0})}),{ssrBootStyles:t(()=>e.value?void 0:{transition:`none !important`}),isBooted:n(e)}}export{o as t};

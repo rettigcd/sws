@@ -1,0 +1,1 @@
+import{Dn as e,_t as t,vt as n,zn as r}from"./BtixAagc.js";e();var i=`sanctum.token.cookie`,a={async get(e){return e.runWithContext(()=>{let e=n(i,{readonly:!0});return r(e.value)??void 0})},async set(e,r){await e.runWithContext(()=>{let e=t().protocol.startsWith(`https`),a=n(i,{secure:e});a.value=r})}};export{a as cookieTokenStorage};

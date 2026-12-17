@@ -1,0 +1,1 @@
+import{t as e}from"./D6etV5OG.js";import{Dt as t,Et as n,ft as r,jt as i}from"./BtixAagc.js";var a=n(()=>{let n=r(),{isAuthenticated:a}=e();if(!a.value)return;let o=n.redirect.onGuestOnly;if(o===void 0)throw Error("`sanctum.redirect.onGuestOnly` is not defined");if(o===!1)throw i({statusCode:403});return t(o,{replace:!0})});export{a as default};

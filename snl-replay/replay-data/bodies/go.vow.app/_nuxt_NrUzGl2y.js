@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Dn as e,Dt as t,Qt as n,Yt as r,in as i,pn as a,zn as o}from"./BtixAagc.js";e(),i();var s={__name:`HeaderBack`,props:{link:{type:String,default:`/`}},setup(e){return(i,s)=>(a(),n(`button`,{onClick:s[0]||(s[0]=n=>(`navigateTo`in i?i.navigateTo:o(t))(e.link)),class:`mb-16 vow-button--icon`},[...s[1]||(s[1]=[r(`i`,{class:`fa-xl fa-regular fa-arrow-left`},null,-1)])]))}};export{s as t};

@@ -1,2 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{An as e,Cn as t,Mn as n,S as r,en as i,vn as a}from"./DjbFuHng.js";t(),i();var o=r({eager:Boolean},`lazy`);function s(t,r){let i=e(!1),o=n(()=>i.value||t.eager||r.value);a(r,()=>i.value=!0);function s(){t.eager||(i.value=!1)}return{isBooted:i,hasContent:o,onAfterLeave:s}}export{s as n,o as t};

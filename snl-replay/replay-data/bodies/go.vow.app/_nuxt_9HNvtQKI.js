@@ -1,1 +1,0 @@
-import{Cn as e,Fn as t,gt as n,ht as r}from"./DjbFuHng.js";e();var i=`sanctum.token.cookie`,a={async get(e){return e.runWithContext(()=>{let e=n(i,{readonly:!0});return t(e.value)??void 0})},async set(e,t){await e.runWithContext(()=>{let e=r().protocol.startsWith(`https`),a=n(i,{secure:e});a.value=t})}};export{a as cookieTokenStorage};

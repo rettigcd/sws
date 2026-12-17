@@ -1,2 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{S as e,Wt as t,en as n,x as r}from"./DjbFuHng.js";n();var i=e({border:[Boolean,Number,String]},`border`);function a(e){let n=arguments.length>1&&arguments[1]!==void 0?arguments[1]:r();return{borderClasses:t(()=>{let t=e.border;return t===!0||t===``?`${n}--border`:typeof t==`string`||t===0?String(t).split(` `).map(e=>`border-${e}`):[]})}}export{a as n,i as t};

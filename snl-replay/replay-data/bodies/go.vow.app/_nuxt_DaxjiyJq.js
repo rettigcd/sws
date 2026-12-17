@@ -1,2 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{An as e,Cn as t,Mn as n,On as r,en as i,sn as a}from"./DjbFuHng.js";i(),t();function o(){let t=e(!1);return a(()=>{window.requestAnimationFrame(()=>{t.value=!0})}),{ssrBootStyles:n(()=>t.value?void 0:{transition:`none !important`}),isBooted:r(t)}}export{o as t};

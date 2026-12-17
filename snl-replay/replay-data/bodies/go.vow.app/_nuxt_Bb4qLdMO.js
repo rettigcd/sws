@@ -1,2 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{Cn as e,Mn as t,S as n,wn as r}from"./DjbFuHng.js";e();var i=n({elevation:{type:[Number,String],validator(e){let t=parseInt(e);return!isNaN(t)&&t>=0&&t<=24}}},`elevation`);function a(e){return{elevationClasses:t(()=>{let t=r(e)?e.value:e.elevation;return t==null?[]:[`elevation-${t}`]})}}export{a as n,i as t};

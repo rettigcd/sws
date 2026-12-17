@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Ct as e,Nt as t}from"./BtixAagc.js";var n=e(`feature`,{state:()=>({feature:null}),actions:{init(e,n){let{$api:r}=t();r.eventFeatures.show(e,n).then(e=>{this.feature=e.data})}}});export{n as t};

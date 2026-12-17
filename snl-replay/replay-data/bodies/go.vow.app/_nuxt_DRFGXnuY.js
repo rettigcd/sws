@@ -1,2 +1,0 @@
-//# allFunctionsCalledOnLoad
-import"./wJux1Bt7.js";import{Jt as e,en as t,ln as n,sn as r,vt as i}from"./DjbFuHng.js";import{t as a}from"./uDJraPh6.js";t();var o={__name:`logout`,setup(t){i({title:`Log out`});let o=a(),s=()=>{o.logout().catch(e=>{console.log(e)})};return r(()=>{s()}),(t,r)=>(n(),e(`div`))}};export{o as default};

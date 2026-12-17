@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Dn as e,In as t,On as n,S as r}from"./BtixAagc.js";e();var i=r({elevation:{type:[Number,String],validator(e){let t=parseInt(e);return!isNaN(t)&&t>=0&&t<=24}}},`elevation`);function a(e){return{elevationClasses:t(()=>{let t=n(e)?e.value:e.elevation;return t==null?[]:[`elevation-${t}`]})}}export{a as n,i as t};
