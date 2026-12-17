@@ -434,7 +434,7 @@ static class Code {
 				var path = "/" + Regex.Replace(m.Groups[2].Value, @"\$\{[^}]*\}", "{}").TrimStart('/');
 				var after = js.Substring(m.Index + m.Length, Math.Min(150, js.Length - m.Index - m.Length));
 				var cut = after.IndexOf("api/"); if (cut >= 0) after = after[..cut];
-				var method = Regex.Match(after, "method:\"(\\w+)\"").Groups[1].Value;
+				var method = Regex.Match(after, Str("method:", @"\w+")).Groups["s"].Value;
 				var before = js.Substring(Math.Max(0, m.Index - 10), Math.Min(10, m.Index));
 				if (method == "") method = Regex.Match(before, @"\.(get|post|put|patch|delete)\($").Groups[1].Value.ToUpperInvariant();
 				fp.Add(Cat.Endpoints, $"{host} {(method == "" ? "(GET)" : method)} {path}");
@@ -450,14 +450,19 @@ static class Code {
 			}
 			// what the page reads from its own address
 			foreach (Match m in Regex.Matches(js, @"query\.([A-Za-z_$][\w$]*)")) fp.Add(Cat.Address, $"{host} query.{m.Groups[1].Value}");
-			foreach (Match m in Regex.Matches(js, "URLSearchParams\\([^)]{0,80}\\)\\.get\\(\"([^\"]+)\"\\)")) fp.Add(Cat.Address, $"{host} URLSearchParams get(\"{m.Groups[1].Value}\")");
+			foreach (Match m in Regex.Matches(js, Str(@"URLSearchParams\([^)]{0,80}\)\.get\(", @"[^""'`]+") + @"\)")) fp.Add(Cat.Address, $"{host} URLSearchParams get(\"{m.Groups["s"].Value}\")");
 			// request headers the code sets
-			foreach (Match m in Regex.Matches(js, "[\"']([Xx]-[A-Za-z0-9-]+)[\"']")) fp.Add(Cat.Headers, $"{host} {m.Groups[1].Value}");
+			foreach (Match m in Regex.Matches(js, Str("", "[Xx]-[A-Za-z0-9-]+"))) fp.Add(Cat.Headers, $"{host} {m.Groups["s"].Value}");
 			foreach (Match m in Regex.Matches(js, @"headers\.([A-Za-z][\w]*)=(?!=)")) fp.Add(Cat.Headers, $"{host} {m.Groups[1].Value}");
 			// Pusher-style app keys (20 hex digits) anywhere in the code
-			foreach (Match m in Regex.Matches(js, "\"([0-9a-f]{20})\"")) fp.Add(Cat.Config, $"{host} key-like string {m.Groups[1].Value}");
+			foreach (Match m in Regex.Matches(js, Str("", "[0-9a-f]{20}"))) fp.Add(Cat.Config, $"{host} key-like string {m.Groups["s"].Value}");
 		}
 	}
+
+	/// <summary>A pattern for `prefix` followed by a string literal whose text matches `text` (group "s"), in any of JavaScript's quotes: "...",
+	/// '...' or `...` (the same one at both ends). The minifier has used both: the go.vow.app build of 2026-12-11 writes `PUT` where the one
+	/// before wrote "PUT", and a pattern that knew only "..." then found no methods, headers or address parameters at all.</summary>
+	static string Str(string prefix, string text) => prefix + "(?<q>[\"'`])(?<s>" + text + @")\k<q>";
 
 	/// <summary>The registration page's runtime config (window.__NUXT__.config): API host, Pusher key and cluster, ...</summary>
 	public static void PageConfig(Fingerprint fp, string page) {
@@ -465,8 +470,14 @@ static class Code {
 		if (!m.Success) { fp.Add(Cat.Config, $"{Site.Go} page: no window.__NUXT__.config"); return; }
 		foreach (Match p in Regex.Matches(m.Groups[1].Value, "([A-Za-z_$][\\w$]*):(\"(?:[^\"\\\\]|\\\\.)*\"|true|false|-?\\d+(?:\\.\\d+)?)"))
 			if (p.Groups[1].Value != "buildId")   // already under Builds
-				fp.Add(Cat.Config, $"{Site.Go} page {p.Groups[1].Value}={p.Groups[2].Value}");
+				fp.Add(Cat.Config, $"{Site.Go} page {p.Groups[1].Value}={Masked(p.Groups[2].Value)}");
 	}
+
+	/// <summary>A value in a format that secret scanners know (a Google API key: AIza...), as a fingerprint instead of the value: the baseline is
+	/// committed and pushed, and a pushed key can be reported to its owner (vow.app's GOOGLE_PLACES_API_KEY, 2026-12-16). A changed key still shows
+	/// as a change. The Pusher key stays readable: VowTickets.cs uses it, and it is in no scanner's format.</summary>
+	static string Masked(string value) => Regex.Replace(value, "AIza[0-9A-Za-z_-]{35}", k =>
+		"AIza...(sha256 " + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(k.Value)))[..12].ToLowerInvariant() + ")");
 }
 
 

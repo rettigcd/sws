@@ -233,7 +233,10 @@ string origin = $"http://localhost:{port}";
 // FullStory (session recording): the vow.app scripts load https://edge.fullstory.com/s/fs.js with a snippet ( _fs_script="edge.fullstory.com/s/fs.js"
 // ... src="https://"+_fs_script ). Here it loads an empty script from this server instead (/__replay/fs.js), so nothing is recorded or sent
 // to FullStory: the address is rewritten, and "https://" becomes "//" (the page's own http). Done when serving; replay-data/ keeps the original.
-const string FullStoryScript = "\"edge.fullstory.com/s/fs.js\"", FullStoryScheme = "\"https://\"+_fs_script";
+// In any of JavaScript's quotes ("...", '...' or `...`, the same at both ends): the go.vow.app build of 2026-12-16 writes `edge.fullstory.com/s/fs.js`
+// where the ones before wrote "edge.fullstory.com/s/fs.js".
+var FullStoryScript = new System.Text.RegularExpressions.Regex(@"([""'`])edge\.fullstory\.com/s/fs\.js\1");
+var FullStoryScheme = new System.Text.RegularExpressions.Regex(@"([""'`])https://\1\+_fs_script");
 int fullStoryRewrites = 0;
 // Pusher (live updates): the Pusher library built into the vow.app scripts connects to ws-<cluster>.pusher.com (sockjs-..., stats... as
 // fallbacks). Every "pusher.com" in them becomes "pusher.invalid", a name that never resolves (RFC 2606), so each connection fails at once
@@ -245,8 +248,9 @@ foreach (var c in captured) {
 	if (!IsText(c)) continue;
 	// the extractor replaced every https://<original host> in text bodies with this placeholder
 	string text = Encoding.UTF8.GetString(c.Body).Replace("__REPLAY_ORIGIN__", origin);
-	if (text.Contains(FullStoryScript)) {
-		text = text.Replace(FullStoryScript, $"\"localhost:{port}/__replay/fs.js\"").Replace(FullStoryScheme, "\"//\"+_fs_script");
+	if (FullStoryScript.IsMatch(text)) {
+		text = FullStoryScript.Replace(text, m => $"{m.Groups[1].Value}localhost:{port}/__replay/fs.js{m.Groups[1].Value}");
+		text = FullStoryScheme.Replace(text, m => $"{m.Groups[1].Value}//{m.Groups[1].Value}+_fs_script");
 		fullStoryRewrites++;
 	}
 	if (text.Contains(PusherDomain)) { text = text.Replace(PusherDomain, PusherBlocked); pusherRewrites++; }
